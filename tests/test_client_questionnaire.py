@@ -1,0 +1,63 @@
+import httpx
+import pytest
+
+from denuncias import catalog, questionnaire, session as sess
+from denuncias.client import Client
+from denuncias.errors import AuthRequired, Blocked, Unavailable
+from denuncias.public import html_to_lines
+
+
+def client(handler, with_session=True):
+    s = sess.Session("tok", None, 9e12, "u", "s") if with_session else None
+    return Client(s, transport=httpx.MockTransport(handler))
+
+
+def test_error_mapping():
+    with pytest.raises(AuthRequired):
+        client(lambda r: httpx.Response(401, json={"error": True})).get("/x", auth=True)
+    with pytest.raises(Blocked):
+        client(lambda r: httpx.Response(429, json={})).get("/x")
+    with pytest.raises(AuthRequired):
+        client(lambda r: httpx.Response(403, json={"code": "CLAVE_REQUIRED"})).get("/x")
+
+
+def test_auth_header_sent():
+    seen = {}
+
+    def h(r):
+        seen["auth"] = r.headers.get("authorization")
+        return httpx.Response(200, json={"allTitles": [{"id": "abc", "id_logic": "hurto", "available": True}]})
+
+    assert questionnaire.templates(client(h)) [0]["id"] == "abc"
+    assert seen["auth"] == "Bearer tok"
+
+
+def test_no_session_requires_login():
+    with pytest.raises(AuthRequired):
+        client(lambda r: httpx.Response(200, json={}), with_session=False).get("/x", auth=True)
+
+
+def test_unavailable_template():
+    c = client(lambda r: httpx.Response(200, json={"allTitles": [
+        {"id": "x", "id_logic": "permiso-menores", "available": False}]}))
+    with pytest.raises(Unavailable):
+        questionnaire.template_id_for(c, catalog.get("permiso-menores"))
+
+
+def test_extract_questions():
+    tpl = {"sections": [{"title": "Sección", "questions": [
+        {"id": "q1", "question": "¿Dónde lo perdió?", "type": "radio",
+         "answers": [{"id": "a1", "text": "En la calle"}, {"id": "a2", "text": "En un transporte"}]},
+        {"id": "q2", "label": "Describa", "type": "textarea", "required": True},
+    ]}]}
+    qs = questionnaire.extract_questions(tpl)
+    assert [q["id"] for q in qs] == ["q1", "q2"]
+    assert qs[0]["opciones"][1]["texto"] == "En un transporte"
+    assert qs[1]["obligatoria"] is True
+
+
+def test_html_to_lines():
+    lines = html_to_lines("<p>Debe aportar:</p><ul><li><b>FECHA</b> y lugar</li><li>Objetos<ul><li>Marca</li></ul></li></ul>")
+    assert lines[0] == "Debe aportar:"
+    assert "- FECHA y lugar" in lines
+    assert any(l.strip() == "- Marca" and l.startswith("  ") for l in lines)

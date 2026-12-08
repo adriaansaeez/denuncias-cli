@@ -1,0 +1,34 @@
+[project]
+name = "denuncias-cli"
+version = "0.1.0"
+description = "CLI JSON para que agentes preparen y tramiten denuncias en la Oficina Virtual de Denuncias de la Policía Nacional"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "adriaansaeez" }]
+keywords = ["policia", "denuncias", "spain", "cli", "json", "agents"]
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28.1",
+    "typer>=0.15",
+]
+
+[project.optional-dependencies]
+# Solo hace falta para `denuncias auth login` (abre un navegador para que la persona inicie sesión).
+login = ["playwright>=1.49"]
+
+[project.scripts]
+denuncias = "denuncias.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.8,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "denuncias"
+source-exclude = ["**/.env", "**/*.har", "**/session.json", "**/*.pdf"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+markers = ["live: llama a la web real; se salta salvo DENUNCIAS_LIVE=1"]

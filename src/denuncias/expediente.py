@@ -1,0 +1,214 @@
+"""Expediente: el JSON que el agente rellena con lo que cuenta la persona, y su validación local.
+
+Flujo: `denuncias plantilla <tipo> > exp.json` → el agente rellena → `denuncias validar exp.json`.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from . import catalog
+from .errors import UsageError
+
+DIRECCION = {"pais": "ES", "provincia": "", "municipio": "", "tipo_via": "", "nombre_via": "", "numero": "",
+             "escalera_piso": "", "resto_direccion": ""}
+
+DENUNCIANTE = {
+    "documento_tipo": "D", "documento": "", "nombre": "", "apellido1": "", "apellido2": "", "sexo": "",
+    "fecha_nacimiento": "", "nacionalidad": "ES", "pais_nacimiento": "ES", "provincia_nacimiento": "",
+    "municipio_nacimiento": "", "nombre_padres": "", "domicilio": dict(DIRECCION), "email": "", "telefono": "",
+}
+
+HECHO = {
+    "fecha_inicio": "", "hora_inicio": "", "fecha_fin": "", "hora_fin": "", "lugar": dict(DIRECCION),
+    "naturaleza_lugar": "", "localizacion": "", "lugar_percatado": "",
+}
+
+OBJETO = {"categoria": "", "descripcion": "", "marca": "", "modelo": "", "numero_serie": "", "imei": "",
+          "documento_numero": "", "color": "", "valor_eur": None, "asegurado": None, "aseguradora": ""}
+
+VEHICULO = {"tipo": "", "matricula": "", "pais": "ES", "marca": "", "modelo": "", "color": "", "num_bastidor": "",
+            "combustible": "", "aseguradora": "", "modalidad_seguro": "", "llaves_sustraidas": None,
+            "documentos_sustraidos": None, "placas_sustraidas": None, "caracteristicas": "", "observaciones": ""}
+
+DANNOS = {"objeto_danado": "", "descripcion_danos": "", "valoracion_eur": None}
+CARGO = {"fecha": "", "importe_eur": None, "concepto_o_comercio": "", "medio_pago": "", "ultimos_digitos": "",
+         "entidad": ""}
+AUTOR = {"descripcion": "", "conocido": False, "nombre": ""}
+
+BLOQUES = {
+    "objetos": [OBJETO], "vehiculo": VEHICULO, "dannos": DANNOS, "cargos": [CARGO], "autores": [AUTOR],
+    "menor": {"nombre": "", "apellido1": "", "apellido2": "", "documento": "", "fecha_nacimiento": ""},
+    "viaje": {"fecha_salida": "", "fecha_regreso": "", "paises": [], "lugar": ""},
+    "acompanantes": [{"nombre": "", "apellido1": "", "documento": ""}],
+}
+
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+TIME = re.compile(r"^\d{2}:\d{2}$")
+EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+DNI_LETTERS = "TRWAGMYFPDXBNJZSQVHLCKE"
+
+
+def skeleton(tipo: catalog.Tipo) -> dict:
+    exp: dict[str, Any] = {
+        "tipo": tipo.id,
+        "denunciante": json.loads(json.dumps(DENUNCIANTE)),
+        "hecho": json.loads(json.dumps(HECHO)),
+    }
+    for b in tipo.bloques:
+        exp[b] = json.loads(json.dumps(BLOQUES[b]))
+    exp["relato"] = {"texto": "", "respuestas_cuestionario": {}}
+    exp["adjuntos"] = []
+    exp["firma"] = "comisaria"
+    exp["declaraciones"] = {
+        "hechos_veraces": False,
+        "sin_violencia_ni_intimidacion": False,
+        "denunciante_mayor_de_edad": False,
+        "revisado_por_la_persona": False,
+    }
+    return exp
+
+
+def load(path: str) -> dict:
+    p = Path(path)
+    if path == "-":
+        import sys
+        return json.load(sys.stdin)
+    if not p.exists():
+        raise UsageError(f"No existe el fichero {path}")
+    try:
+        return json.loads(p.read_text())
+    except json.JSONDecodeError as e:
+        raise UsageError(f"{path} no es JSON válido: {e}") from e
+
+
+def _valid_dni(doc: str) -> bool:
+    doc = doc.upper().replace("-", "").replace(" ", "")
+    if re.fullmatch(r"\d{8}[A-Z]", doc):
+        return DNI_LETTERS[int(doc[:8]) % 23] == doc[8]
+    if re.fullmatch(r"[XYZ]\d{7}[A-Z]", doc):
+        n = "XYZ".index(doc[0])
+        return DNI_LETTERS[int(str(n) + doc[1:8]) % 23] == doc[8]
+    return False
+
+
+def _age(born: dt.date, today: dt.date) -> int:
+    return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+
+
+def validate(exp: dict, *, for_submit: bool = False, today: dt.date | None = None) -> dict:
+    today = today or dt.date.today()
+    errores: list[dict] = []
+    avisos: list[dict] = []
+
+    def err(campo: str, msg: str) -> None:
+        errores.append({"campo": campo, "mensaje": msg})
+
+    def warn(campo: str, msg: str) -> None:
+        avisos.append({"campo": campo, "mensaje": msg})
+
+    try:
+        tipo = catalog.get(str(exp.get("tipo", "")))
+    except Exception:
+        err("tipo", "Tipo de denuncia ausente o desconocido.")
+        return {"valido": False, "errores": errores, "avisos": avisos}
+    if tipo.planificado:
+        err("tipo", "Este tipo aún no está habilitado en la Oficina Virtual.")
+
+    d = exp.get("denunciante") or {}
+    for f in ("documento", "nombre", "apellido1", "sexo", "fecha_nacimiento", "email", "telefono"):
+        if not str(d.get(f, "")).strip():
+            err(f"denunciante.{f}", "Obligatorio.")
+    if d.get("sexo") and d["sexo"] not in ("m", "f"):
+        err("denunciante.sexo", "Usa 'm' o 'f' (lista `sexos` de la web).")
+    if d.get("documento_tipo") in ("D", "R") and d.get("documento") and not _valid_dni(str(d["documento"])):
+        err("denunciante.documento", "DNI/NIE con letra de control incorrecta.")
+    if d.get("email") and not EMAIL.match(str(d["email"])):
+        err("denunciante.email", "Email no válido.")
+    fn = str(d.get("fecha_nacimiento", ""))
+    if fn:
+        if not DATE.match(fn):
+            err("denunciante.fecha_nacimiento", "Formato YYYY-MM-DD.")
+        elif _age(dt.date.fromisoformat(fn), today) < catalog.LIMITES["edad_minima"]:
+            err("denunciante.fecha_nacimiento", "Solo pueden denunciar por esta vía mayores de edad.")
+    dom = d.get("domicilio") or {}
+    for f in ("provincia", "municipio", "nombre_via"):
+        if not str(dom.get(f, "")).strip():
+            warn(f"denunciante.domicilio.{f}", "Recomendado: la web lo pedirá.")
+
+    h = exp.get("hecho") or {}
+    fi = str(h.get("fecha_inicio", ""))
+    if not fi:
+        err("hecho.fecha_inicio", "Obligatorio (si no se sabe, la fecha más aproximada).")
+    elif not DATE.match(fi):
+        err("hecho.fecha_inicio", "Formato YYYY-MM-DD.")
+    elif dt.date.fromisoformat(fi) > today:
+        err("hecho.fecha_inicio", "No puede ser futura.")
+    for f in ("hora_inicio", "hora_fin"):
+        if h.get(f) and not TIME.match(str(h[f])):
+            err(f"hecho.{f}", "Formato HH:MM.")
+    if h.get("fecha_fin") and DATE.match(str(h["fecha_fin"])) and fi and DATE.match(fi) and h["fecha_fin"] < fi:
+        err("hecho.fecha_fin", "Anterior a la fecha de inicio.")
+    lugar = h.get("lugar") or {}
+    for f in ("provincia", "municipio"):
+        if not str(lugar.get(f, "")).strip():
+            err(f"hecho.lugar.{f}", "Obligatorio.")
+
+    if "objetos" in tipo.bloques:
+        objs = [o for o in exp.get("objetos") or [] if any(str(v).strip() for v in o.values() if v is not None)]
+        if not objs:
+            err("objetos", "Indica al menos un objeto o documento.")
+        for i, o in enumerate(objs):
+            if not str(o.get("descripcion", "")).strip() and not str(o.get("categoria", "")).strip():
+                err(f"objetos[{i}]", "Falta categoría o descripción.")
+            if o.get("valor_eur") is None:
+                warn(f"objetos[{i}].valor_eur", "La web pide el valor (o una estimación).")
+    if "vehiculo" in tipo.bloques:
+        v = exp.get("vehiculo") or {}
+        need = ("marca", "modelo") if tipo.id == "vehiculo-robo-movilidad-personal" else ("matricula", "marca", "modelo")
+        for f in need:
+            if not str(v.get(f, "")).strip():
+                err(f"vehiculo.{f}", "Obligatorio.")
+    if "dannos" in tipo.bloques:
+        dn = exp.get("dannos") or {}
+        if not str(dn.get("descripcion_danos", "")).strip():
+            err("dannos.descripcion_danos", "Describe los daños.")
+    if "cargos" in tipo.bloques:
+        cs = [c for c in exp.get("cargos") or [] if c.get("importe_eur") is not None]
+        if not cs:
+            err("cargos", "Indica al menos un cargo no autorizado con su importe.")
+
+    relato = (exp.get("relato") or {}).get("texto", "")
+    if len(str(relato).strip()) < 30:
+        err("relato.texto", "Relato demasiado corto: describe qué pasó, cómo y cuándo se dio cuenta.")
+
+    adj = exp.get("adjuntos") or []
+    if len(adj) > catalog.LIMITES["adjuntos_max"]:
+        err("adjuntos", f"Máximo {catalog.LIMITES['adjuntos_max']} ficheros.")
+    total = 0
+    for i, a in enumerate(adj):
+        p = Path(str(a))
+        if p.suffix.lower().lstrip(".") not in catalog.LIMITES["adjuntos_formatos"]:
+            err(f"adjuntos[{i}]", "Solo PDF, PNG o JPG.")
+        if not p.exists():
+            err(f"adjuntos[{i}]", f"No existe {p}.")
+        else:
+            total += p.stat().st_size
+    if total > catalog.LIMITES["adjuntos_total_bytes"]:
+        warn("adjuntos", "Más de 6 MB en total: la web reduce las imágenes, pero los PDF pueden no caber.")
+
+    if exp.get("firma") not in ("comisaria", "digital"):
+        err("firma", "Usa 'comisaria' (ratificar en persona) o 'digital' (Cl@ve/DNIe).")
+
+    if for_submit:
+        decl = exp.get("declaraciones") or {}
+        for k in ("hechos_veraces", "sin_violencia_ni_intimidacion", "denunciante_mayor_de_edad",
+                  "revisado_por_la_persona"):
+            if decl.get(k) is not True:
+                err(f"declaraciones.{k}", "La persona denunciante debe confirmarlo expresamente.")
+
+    return {"valido": not errores, "tipo": tipo.id, "errores": errores, "avisos": avisos}

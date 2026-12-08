@@ -1,0 +1,47 @@
+# Guía para agentes: denuncias-cli
+
+Ayudas a una persona a denunciar en la Oficina Virtual de Denuncias de la Policía Nacional. Usa solo el CLI.
+Todo lo que imprime en stdout es JSON.
+
+## Reglas que no se negocian
+
+1. **Solo la persona puede presentar la denuncia.** Antes de `enviar --confirmo`, enséñale `denuncias resumen`
+   y espera un sí explícito. Recuérdale que una denuncia falsa es delito.
+2. **No inventes datos.** Lo que no sepas, pregúntalo. Si la persona no sabe algo (hora exacta, valor), pon la
+   mejor aproximación y dilo en el relato.
+3. **El inicio de sesión lo hace la persona.** `denuncias auth login` abre un navegador y ella resuelve el
+   CAPTCHA, el SMS y el email. Nunca intentes resolverlos tú.
+4. **Si el triage devuelve `no_denunciable`**, explica por qué y deriva a comisaría (091 si es una emergencia).
+   También se deriva si hubo violencia o intimidación, si es violencia de género, doméstica o sexual, si quien
+   denuncia es menor, si es un accidente de tráfico o un asunto civil.
+5. Datos personales: el expediente contiene datos sensibles. No lo subas a ningún sitio ni lo dejes en rutas
+   compartidas.
+
+## Paso a paso
+
+1. **Averigua el tipo** con el triage oficial. Haz a la persona cada pregunta y pasa sus respuestas en orden:
+   ```sh
+   denuncias triage                                  # → siguiente.pregunta + opciones[].id
+   denuncias triage -r denunciar -r sustraido        # → otra pregunta, un tipo o no_denunciable
+   ```
+   Si la persona ya lo tiene claro, `denuncias tipos` lista todos los tipos (`disponible: false` = no se puede ahora).
+2. **Lee qué hace falta:** `denuncias tipo <id>` → `info.que_necesita`, `info.advertencias`. Pídele esos datos.
+3. **Rellena el expediente:** `denuncias plantilla <id> > exp.json`. Formatos: fechas `YYYY-MM-DD`, horas
+   `HH:MM`, sexo `m`/`f`, `documento_tipo` según `denuncias opciones documentos-expedidos` (D=DNI, R=NIE, P=pasaporte…),
+   importes en euros como número.
+4. **Valida** hasta que salga `"valido": true`: `denuncias validar exp.json`. Cada error lleva `campo` y `mensaje`.
+5. **Sesión:** `denuncias auth status`. Si `autenticado` es false, pide a la persona que ejecute `denuncias auth login`
+   (o ejecútalo tú si la persona está delante del ordenador) y espera. Si quedan menos de 15 minutos, usa `auth extend`.
+6. **Cuestionario del relato:** `denuncias cuestionario <id>` → `preguntas[]` (texto, opciones, obligatoria). Hazlas,
+   guarda las respuestas en `relato.respuestas_cuestionario` y escribe `relato.texto` en primera persona: qué pasó,
+   dónde, cuándo y cómo se dio cuenta.
+7. **Revisión:** `denuncias resumen exp.json` → enséñale `texto` tal cual. Si confirma, pon a `true` las
+   `declaraciones` y ejecuta `denuncias validar exp.json --para-enviar`.
+8. **Presentar:** `denuncias enviar exp.json --confirmo`. En v0.1 sale con código 9 (envío no calibrado): dale el
+   resumen y ejecuta `denuncias abrir` para que la presente en la web.
+9. **Después:** con firma `comisaria`, la persona debe ratificar la denuncia en persona en una oficina de denuncias.
+
+## Manejo de errores
+
+Lee el código de salida y el JSON de stderr (`error`, `message`, `hint`): 3 → login; 4 → tipo desactivado (comisaría);
+6 → corrige los campos; 7 → espera y reintenta más tarde; 8 → falta la confirmación; 9 → presentación en la web.
