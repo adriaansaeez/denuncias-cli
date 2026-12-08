@@ -10,11 +10,9 @@ requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.28.1",
     "typer>=0.15",
+    # Solo para `denuncias auth login`: muestra la web oficial para que la persona haga el CAPTCHA.
+    "playwright>=1.49",
 ]
-
-[project.optional-dependencies]
-# Solo hace falta para `denuncias auth login` (abre un navegador para que la persona inicie sesión).
-login = ["playwright>=1.49"]
 
 [project.scripts]
 denuncias = "denuncias.cli:main"

@@ -57,12 +57,8 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
-    { name = "typer" },
-]
-
-[package.optional-dependencies]
-login = [
     { name = "playwright" },
+    { name = "typer" },
 ]
 
 [package.dev-dependencies]
@@ -73,10 +69,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.28.1" },
-    { name = "playwright", marker = "extra == 'login'", specifier = ">=1.49" },
+    { name = "playwright", specifier = ">=1.49" },
     { name = "typer", specifier = ">=0.15" },
 ]
-provides-extras = ["login"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]

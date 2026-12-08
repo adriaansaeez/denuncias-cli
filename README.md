@@ -16,8 +16,7 @@ comandos escriben JSON en stdout y los errores van a stderr con un código de sa
 Necesitas Python 3.12+ y [uv](https://docs.astral.sh/uv/).
 
 ```sh
-uv tool install 'denuncias-cli[login] @ git+https://github.com/adriaansaeez/denuncias-cli'
-playwright install chromium     # solo para `denuncias auth login`
+uv tool install git+https://github.com/adriaansaeez/denuncias-cli
 denuncias --help
 ```
 
@@ -75,8 +74,8 @@ La guía completa para agentes está en [AGENTS.md](AGENTS.md).
 ## Inicio de sesión
 
 Para entrar en la Oficina Virtual hace falta **reCAPTCHA Enterprise, un código por SMS y confirmar un enlace
-por email** (o Cl@ve/DNIe). El CLI no intenta saltarse nada de eso. `denuncias auth login` abre Chromium en
-la web oficial, la persona completa el acceso y el CLI guarda el token en `~/.config/denuncias-cli/session.json`
+por email** (o Cl@ve/DNIe). El CLI no intenta saltarse nada de eso. `denuncias auth login` abre la web oficial en el
+Chrome o Edge que ya tengas instalado (si no hay ninguno, descarga Chromium la primera vez), la persona completa el acceso y el CLI guarda el token en `~/.config/denuncias-cli/session.json`
 (permisos 0600). La sesión dura como mucho 2 horas y la denuncia tiene que terminarse dentro de ella.
 
 ## Estado (v0.1)

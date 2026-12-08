@@ -28,14 +28,7 @@ def _extract_token(body: Any) -> dict | None:
 
 
 def login(*, timeout_min: int = 20, clave: bool = False) -> dict:
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError as e:  # pragma: no cover - depende del entorno
-        raise UsageError(
-            "Falta Playwright para abrir el navegador de inicio de sesión.",
-            hint="Instala con `uv tool install 'denuncias-cli[login] @ git+https://github.com/adriaansaeez/denuncias-cli'` "
-                 "y luego `playwright install chromium`.",
-        ) from e
+    from playwright.sync_api import sync_playwright
 
     captured: dict[str, Any] = {}
 
@@ -54,7 +47,7 @@ def login(*, timeout_min: int = 20, clave: bool = False) -> dict:
             captured["token"] = tok
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False)
+        browser = _launch(p)
         page = browser.new_page(locale="es-ES")
         page.on("response", on_response)
         page.goto(LOGIN_URL_CLAVE if clave else LOGIN_URL)
@@ -75,6 +68,28 @@ def login(*, timeout_min: int = 20, clave: bool = False) -> dict:
     s = sess.from_token(captured["token"], user_id=_clean(ls.get("u")), session_id=_clean(ls.get("s")))
     path = sess.save(s)
     return {**s.public(), "guardada_en": str(path)}
+
+
+def _launch(p: Any) -> Any:
+    """Usa el Chrome o Edge que ya tenga la persona; si no hay ninguno, descarga Chromium una vez."""
+    for channel in ("chrome", "msedge"):
+        try:
+            return p.chromium.launch(headless=False, channel=channel)
+        except Exception:
+            continue
+    try:
+        return p.chromium.launch(headless=False)
+    except Exception:
+        import subprocess
+        import sys
+
+        sys.stderr.write("No hay Chrome ni Edge instalados: descargando Chromium (solo la primera vez)...\n")
+        r = subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"],
+                           stdout=sys.stderr, stderr=sys.stderr)
+        if r.returncode != 0:
+            raise UsageError("No se pudo preparar un navegador para iniciar sesión.",
+                             hint="Instala Google Chrome y vuelve a ejecutar `denuncias auth login`.")
+        return p.chromium.launch(headless=False)
 
 
 def status() -> dict:
