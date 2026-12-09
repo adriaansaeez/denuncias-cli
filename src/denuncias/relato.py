@@ -374,6 +374,12 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
                 errores.append({"campo": campo, "mensaje": ("Móvil con IMEI" if tipo_m == "phoneWithNumeration" else
                                                            "Documentos de identidad") + " aún no está comprobado en real: "
                                                            "contesta 'no' (o la opción sin IMEI) y añádelo en comisaría."})
+        elif (a.get("objectSidenpol") or {}).get("type") == "ovdExteriorVehiculoTable":
+            piezas = [m for m in modales or [] if m.get("tipo") == "pieza"]
+            if not piezas:
+                errores.append({"campo": "objetos", "mensaje": "Esta respuesta abre el formulario de piezas exteriores: "
+                                                             "añade en `objetos` las piezas con tipo 'pieza'."})
+            text = "<ul>" + "".join(f"<li>{m.get('descripcion', '')}</li>" for m in piezas) + "</ul>" if piezas else ""
         elif a.get("bank"):
             if not cargos:
                 errores.append({"campo": "cargos", "mensaje": "Esta pregunta usa la lista de cargos: rellena `cargos` del "
@@ -421,7 +427,8 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
                 if valor == "" and a.get("list"):
                     valor = texto_libre
                 actualizaciones.append({"formulario": u.get("formName"), "campo": u.get("property"), "valor": valor})
-        if (a.get("objectSidenpol") and not exchange) or a.get("calidadDenunciante") or a.get("filiation"):
+        if (a.get("objectSidenpol") and not exchange
+                and a["objectSidenpol"].get("type") != "ovdExteriorVehiculoTable") or a.get("calidadDenunciante") or a.get("filiation"):
             avisos.append({"campo": campo, "mensaje": "Esta respuesta abre un formulario de la web (objetos o "
                                                      "personas); sus datos salen del expediente."})
         st = por_seccion.setdefault(si, {"sectionId": sec.get("id"), "sectionIndex": si,

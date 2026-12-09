@@ -36,8 +36,10 @@ OBJETO = {"tipo": "", "categoria": "", "cantidad": 1, "descripcion": "", "marca"
           "aseguradora": "", "entidad": "", "tipo_tarjeta": "", "cancelada": None}
 # `tipo` de objeto: "" u "otro" (lista `otros-objetos`), "joya", "tarjeta" (tarjeta de pago: entidad, tipo_tarjeta,
 # marca, cancelada) o "movil" (teléfono móvil: marca, modelo, color, valor_eur). Con número de tarjeta o IMEI la web
-# usa otro formulario que aún no está comprobado.
-TIPOS_OBJETO = {"", "otro", "otros", "joya", "joyas", "tarjeta", "movil", "móvil", "telefono", "teléfono"}
+# usa otro formulario que aún no está comprobado. "pieza" = pieza exterior del vehículo (hurto en exterior):
+# `categoria` antena, retrovisor, tapacubos, llantas, baca, alerón, catalizador, escape o emblema de marca.
+TIPOS_OBJETO = {"", "otro", "otros", "joya", "joyas", "tarjeta", "movil", "móvil", "telefono", "teléfono", "pieza",
+                "pieza_exterior"}
 
 VEHICULO = {"tipo": "", "matricula": "", "pais": "ES", "marca": "", "modelo": "", "color": "", "num_bastidor": "",
             "combustible": "", "aseguradora": "", "modalidad_seguro": "", "llaves_sustraidas": None,
@@ -73,6 +75,8 @@ def tipo_objeto(o: dict) -> str:
         return "tarjeta"
     if t in ("movil", "móvil", "telefono", "teléfono"):
         return "movil"
+    if t in ("pieza", "pieza_exterior"):
+        return "pieza"
     return "otro"
 
 
@@ -83,7 +87,8 @@ def objeto_vacio(o: dict) -> bool:
 
 
 # Tipos donde los objetos son opcionales (p. ej. solo si había algo dentro del vehículo).
-OBJETOS_OPCIONALES = {"robo-de-vehiculo", "vehiculo-apropiacion-indebida", "recuperacion-vehiculo"}
+OBJETOS_OPCIONALES = {"robo-de-vehiculo", "vehiculo-apropiacion-indebida", "recuperacion-vehiculo",
+                      "robo-vehiculo-interior"}
 
 
 

@@ -94,13 +94,13 @@ Chrome o Edge que ya tengas instalado (si no hay ninguno, descarga Chromium la p
 - ✅ Sesión, cuestionario en vivo y listas de opciones.
 - ✅ Estructura de `diligencia` comprobada en la web real (con datos de prueba) para **extravío, hurto,
   recuperación de efectos, robo con fuerza** (domicilio; el resto de robos con fuerza comparten la misma
-  familia) **, robo de vehículo completo, robo en el interior del vehículo, daños en inmueble y en vehículo, y cargos bancarios no autorizados** (relación de daños y lista de cargos escritas igual que la web); respuestas del cuestionario que escriben en la diligencia; objetos `otros`, `joyas`, tarjetas de pago y móviles (sin número de tarjeta ni IMEI); preguntas de fecha, de escribir y de selección múltiple; códigos de país, provincia, municipio, vía, tipo de lugar y objetos resueltos en vivo.
+  familia) **, robo de vehículo completo, robo en el interior del vehículo, hurto de piezas exteriores, daños en inmueble y en vehículo, y cargos bancarios no autorizados** (relación de daños y lista de cargos escritas igual que la web); respuestas del cuestionario que escriben en la diligencia; objetos `otros`, `joyas`, tarjetas de pago y móviles (sin número de tarjeta ni IMEI); preguntas de fecha, de escribir y de selección múltiple; códigos de país, provincia, municipio, vía, tipo de lugar y objetos resueltos en vivo.
 - 🧪 **Envío por la vía de comisaría (experimental).** `enviar` → `cerrar` reproduce las llamadas de la web
   (`generate-text`, `complaint-draft`, `job-status`, `download-pdf`, `complaint-receipt`, `cancel-complaint`),
   pero hechas por el CLI aún **no se han validado contra la web real**. Por eso exigen `--experimental` además
   de `--confirmo`. Sin él salen con código 9 y la persona puede presentarla en la web con `denuncias abrir`.
 - ⏳ Tarjetas con número, móviles con IMEI y documentos de identidad robados, el resto de
-  vehículos (exterior, VMP/bicicleta, apropiación indebida, recuperación), y permiso de menores (la web lo tiene temporalmente no disponible): salen con código 9 hasta comprobar
+  vehículos (VMP/bicicleta, apropiación indebida, recuperación), y permiso de menores (la web lo tiene temporalmente no disponible): salen con código 9 hasta comprobar
   su estructura en real.
 - ❌ Firma con Cl@ve o DNIe: fuera de alcance.
 

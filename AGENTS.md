@@ -49,7 +49,10 @@ Todo lo que imprime en stdout es JSON.
    (`marcas-tarjetas-bancarias`) y `cancelada` (true/false). Móvil: `tipo: "movil"` con `marca`, `modelo`, `color` y
    `valor_eur`. Las preguntas "Facilite los datos de la/s tarjeta/s" y "Aporte los datos del teléfono" van sin
    `texto` (el CLI escribe la frase de la web; un móvil por respuesta, en orden). Con número de tarjeta o IMEI
-   aún no está comprobado: contesta que no puede aportarlo y que lo amplíe en comisaría. En robo con
+   aún no está comprobado: contesta que no puede aportarlo y que lo amplíe en comisaría. Hurto en exterior de
+   vehículo: cada pieza es `tipo: "pieza"` con `categoria` (antena, retrovisor, tapacubos, llantas, baca, alerón,
+   catalizador, escape, emblema de marca), y opcionales `marca`, `modelo`, `color`, `ubicacion`, `cantidad`,
+   `valor_eur`; la pregunta "Indique los elementos exteriores" va sin `texto`. En robo con
    fuerza rellena `hecho.indicadores` según lo contestado (inspección ocular, cámaras, testigos). En robo de
    vehículo, `vehiculo.tipo` de `denuncias opciones vehiculos`, `marca` de `marcas-vehiculo`, `color` de
    `colores` y `combustible` (gasolina, gasoil, hibrido, hibridoEnchufable, electrico, gnc, gnl, glp, hidrogeno). En daños

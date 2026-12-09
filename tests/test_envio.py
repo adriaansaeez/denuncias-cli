@@ -122,7 +122,7 @@ def test_diligencia_unknown_code_lists_candidates():
 
 def test_diligencia_other_families_not_calibrated():
     with pytest.raises(NotCalibrated):
-        diligencia.build(filled("robo-vehiculo-exterior"), lookup)
+        diligencia.build(filled("recuperacion-vehiculo"), lookup)
 
 
 # --- relato -------------------------------------------------------------------------------------
@@ -642,3 +642,39 @@ def test_movil_con_imei_y_falta_de_objetos():
     r = relato.resolve(TPL_OBJ, resp, modales=[{"tipo": "tarjeta", "cancelada": False}])
     assert any("IMEI" in e["mensaje"] for e in r["errores"])
     assert "no ha procedido a su cancelación hasta la fecha" in relato.tarjeta_texto({"cancelada": False})
+
+
+def test_exterior_piezas_como_la_web():
+    e = exp_vehiculo()
+    e["tipo"] = "robo-vehiculo-exterior"
+    e["objetos"] = [dict(expediente.OBJETO, tipo="pieza", categoria="retrovisor", marca="SEAT", ubicacion="lado izquierdo",
+                         valor_eur=80),
+                    dict(expediente.OBJETO, tipo="pieza", categoria="catalizador")]
+    assert not any(x["campo"].startswith("objetos") for x in expediente.validate(e)["errores"])
+    d = diligencia.build(e, lookup)
+    assert d["tipoDiligencia"] == "V2" and d["asunto"] == "Hurto en exterior de vehículo"
+    esp = d["comparecenciaEspecificaVehiculo"]
+    assert set(esp["vehiculo"]) == {"color", "combustible", "combustibleDetalle", "marca", "matricula", "modelo",
+                                    "numBastidor", "pais", "tipo"}
+    modales = diligencia.objetos_modales(d)
+    r1, c1 = esp["objetos"]["otros"]
+    assert {k: r1[k] for k in ("codigoObjeto", "descripcion", "cantidad", "valoracion", "ubicacion", "aportaValoracion",
+                               "marca")} == {
+        "codigoObjeto": "1999", "cantidad": "1", "valoracion": 80, "ubicacion": "lado izquierdo", "aportaValoracion": "SI",
+        "marca": "Seat",
+        "descripcion": 'RETROVISOR, de la marca Seat, con un valor económico estimado de 80 euros y que se encontraba en el '
+                       'siguiente lugar: "lado izquierdo"'}
+    assert c1["descripcion"] == "CATALIZADOR, cuyo valor económico no puede determinar en este momento"
+    assert c1["aportaValoracion"] == "NO" and "valoracion" not in c1
+    tpl = {"es": {"header": {}, "questionsTemplate": [{"id": "s", "id_logico": "datos-hecho-robo-exterior-vehiculo",
+        "requirementsToBeShown": [], "questions": [{"id": "c", "questions": "Elementos", "answers": [
+            {"id": "c0", "objectSidenpol": {"type": "ovdExteriorVehiculoTable"}, "radio": False, "questions": []}]}]}]}}
+    r = relato.resolve(tpl, [{"seccion": "datos-hecho-robo-exterior-vehiculo", "pregunta": "c", "respuesta": "c0"}],
+                       modales=modales)
+    assert r["errores"] == [] and r["secciones"][0]["answers"][0]["text"] == (
+        '<ul><li>RETROVISOR, de la marca Seat, con un valor económico estimado de 80 euros y que se encontraba en el '
+        'siguiente lugar: "lado izquierdo"</li><li>CATALIZADOR, cuyo valor económico no puede determinar en este '
+        'momento</li></ul>')
+    e["objetos"] = [dict(expediente.OBJETO, tipo="pieza", categoria="volante")]
+    with pytest.raises(ValidationFailed):
+        diligencia.build(e, lookup)

@@ -51,13 +51,14 @@ ASUNTO = {"robo-con-fuerza-domicilio": "Robo con fuerza en domicilio",
           "dannos-inmueble": "Daños en inmuebles",
           "estafa-bancaria": "Cargos bancarios no autorizados",
           "dannos-vehiculo": "Daños intencionados en vehículo",
-          "robo-vehiculo-interior": "Robo en interior de vehículo"}
+          "robo-vehiculo-interior": "Robo en interior de vehículo",
+          "robo-vehiculo-exterior": "Hurto en exterior de vehículo"}
 # Familias cuya forma se ha comprobado en real.
 CALIBRADAS = {"comparecenciaEspecificaExtravioOSubstraccion", "comparecenciaEspecificaSubstraccion",
               "comparecenciaEspecificaVehiculo", "comparecenciaEspecificaDannos",
               "comparecenciaEspecificaFraudeInformatico"}
 # Familias donde solo algunos tipos están comprobados (los demás de la familia pueden cambiar).
-SOLO_TIPOS = {"comparecenciaEspecificaVehiculo": {"robo-de-vehiculo", "robo-vehiculo-interior"},
+SOLO_TIPOS = {"comparecenciaEspecificaVehiculo": {"robo-de-vehiculo", "robo-vehiculo-interior", "robo-vehiculo-exterior"},
               "comparecenciaEspecificaDannos": {"dannos-inmueble", "dannos-vehiculo"}}
 # Combustible: la web guarda un código (0 gasolina, 1 gasóleo, 2 otros) y el detalle.
 COMBUSTIBLES = {"gasolina": "0", "gasoil": "1", "gasoleo": "1", "diesel": "1", "hibrido": "2",
@@ -74,6 +75,10 @@ ESPANA = "109"
 # Códigos de objeto que pone la web en `otros` para tarjeta de pago y teléfono móvil (vistos en real).
 CODIGO_TARJETA = "1016"
 CODIGO_MOVIL = "1330"
+# Piezas exteriores del vehículo (formulario `ovdExteriorVehiculoTable`): todas con el código 1999.
+CODIGO_PIEZA_EXTERIOR = "1999"
+PIEZAS_EXTERIORES = ["antena", "retrovisor", "tapacubos", "llantas", "baca", "alerón", "catalizador", "escape",
+                     "emblema de marca"]
 # La web añade este sufijo fijo a la hora (copiado tal cual de la web, aunque no sea la zona real).
 SUFIJO_HORA = ":00.000+02:00"
 CALIDAD_TITULAR = {"sujetoPasivo": "1", "enCalidadDe": "2"}
@@ -227,6 +232,42 @@ def _descripcion(nombre: str, o: dict) -> str:
     return ", ".join(partes)
 
 
+def _titulo(t: Any) -> str:
+    """La web guarda la marca de las piezas con la primera letra de cada palabra en mayúscula (SEAT → Seat)."""
+    return " ".join(w[:1].upper() + w[1:].lower() for w in str(t or "").split())
+
+
+def pieza_exterior(nombre: Any) -> str:
+    n = _norm(nombre)
+    for p in PIEZAS_EXTERIORES:
+        if _norm(p) == n or (n and _norm(p).startswith(n)):
+            return p
+    return ""
+
+
+def descripcion_pieza(nombre: str, o: dict, color_texto: str = "") -> str:
+    """Frase de la web para una pieza exterior (es.json GENERIC_MODAL.OTRO_OBJETO; visto en real con una unidad)."""
+    partes = [nombre.upper()]
+    if o.get("marca"):
+        partes.append(f"de la marca {_titulo(o['marca'])}")
+    if o.get("modelo"):
+        partes.append(f"modelo {o['modelo']}")
+    if color_texto:
+        partes.append(f"de color {color_texto}")
+    varias = int(o.get("cantidad") or 1) > 1
+    v = o.get("valor_eur")
+    if v is None:
+        txt = ", ".join(partes) + ", cuyo valor económico no puede determinar en este momento"
+    else:
+        n = int(v) if float(v).is_integer() else v
+        txt = ", ".join(partes) + (", con un valor económico en su conjunto estimado de " if varias
+                                   else ", con un valor económico estimado de ") + f"{n} euros"
+    if o.get("ubicacion"):
+        txt += (" y que se encontraban en el siguiente lugar: " if varias
+                else " y que se encontraba en el siguiente lugar: ") + f'"{o["ubicacion"]}"'
+    return txt
+
+
 def objetos(objs: list[dict], cod: Codigos) -> dict:
     out: dict[str, Any] = {"valorObjetoUnsigned": "", "armas": [], "drogas": [], "artes": [], "docExps": [],
                            "joyas": [], "objNums": [], "otros": []}
@@ -265,6 +306,23 @@ def objetos(objs: list[dict], cod: Codigos) -> dict:
                          "_cli": {"tipo": "movil", "marca": o.get("marca", ""), "modelo": o.get("modelo", ""),
                                   "color": color, "color_texto": cod.literal("colores", color) if color else "",
                                   "valor": valor}})
+            out["otros"].append(item)
+            continue
+        if t == "pieza":
+            nombre = pieza_exterior(o.get("categoria"))
+            if not nombre:
+                cod.errores.append({"campo": f"objetos[{i}].categoria", "mensaje": "Pieza exterior no válida.",
+                                    "validas": PIEZAS_EXTERIORES})
+                continue
+            color = cod.codigo(f"objetos[{i}].color", "colores", o.get("color"), obligatorio=False)
+            item = {"codigoObjeto": CODIGO_PIEZA_EXTERIOR,
+                    "descripcion": descripcion_pieza(nombre, o, cod.literal("colores", color) if color else ""),
+                    "cantidad": str(o.get("cantidad") or 1)}
+            if valor is not None:
+                item["valoracion"] = valor
+            item.update({"ubicacion": str(o.get("ubicacion", "")), "aportaValoracion": "NO" if valor is None else "SI",
+                         "marca": _titulo(o.get("marca", "")), "modelo": str(o.get("modelo", "")), "color": color,
+                         "idTempData": secrets.token_hex(6), "_cli": {"tipo": "pieza"}})
             out["otros"].append(item)
             continue
         if t == "joya":
@@ -317,6 +375,9 @@ def build(exp: dict, lookup: Lookup) -> dict:
         if tipo.id == "robo-vehiculo-interior":
             # Visto en real: sin llaves ni placas; `documentos` lo pone el cuestionario ("V" o "").
             v = {k: x for k, x in v.items() if k not in ("llaves", "placas")}
+        elif tipo.id == "robo-vehiculo-exterior":
+            # Visto en real: ni documentos, ni llaves, ni placas.
+            v = {k: x for k, x in v.items() if k not in ("documentos", "llaves", "placas")}
         esp = {"denunciante": esp["denunciante"], "hecho": esp["hecho"],
                "vehiculo": v, "objetos": esp["objetos"], "autores": []}
     elif attr == "comparecenciaEspecificaFraudeInformatico":
@@ -461,5 +522,5 @@ def objetos_modales(dil: dict) -> list[dict]:
     for it in otros:
         extra = it.pop("_cli", None)
         if extra:
-            out.append(extra | {"idTempData": it.get("idTempData", "")})
+            out.append(extra | {"idTempData": it.get("idTempData", ""), "descripcion": it.get("descripcion", "")})
     return out
