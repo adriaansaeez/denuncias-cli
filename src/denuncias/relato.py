@@ -93,7 +93,9 @@ def _es_dia(a: dict) -> bool:
 
 
 def _es_fin(a: dict) -> bool:
-    return "end-complaint" in str(a.get("type") or "")
+    # `date-time-start-end-complaint` (recuperación de vehículo) es una fecha de inicio que la web copia también al fin.
+    t = str(a.get("type") or "")
+    return "end-complaint" in t and "start-end" not in t
 
 
 def _de_hecho(a: dict) -> bool:
@@ -374,6 +376,27 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
                 errores.append({"campo": campo, "mensaje": ("Móvil con IMEI" if tipo_m == "phoneWithNumeration" else
                                                            "Documentos de identidad") + " aún no está comprobado en real: "
                                                            "contesta 'no' (o la opción sin IMEI) y añádelo en comisaría."})
+        elif (a.get("objectSidenpol") or {}).get("type") == "ovdTableRecovered":
+            recs = [m for m in modales or [] if m.get("tipo") == "recuperado"]
+            if not recs:
+                errores.append({"campo": "objetos", "mensaje": "Esta respuesta abre la tabla de objetos recuperados: añade "
+                                                             "en `objetos` lo recuperado (categoría y marca)."})
+                text = ""
+            else:
+                if len(recs) > 1:
+                    errores.append({"campo": "objetos", "mensaje": "Varios objetos recuperados: aún no comprobado en real "
+                                                                 "(se comprobó con uno)."})
+                r0 = recs[0]
+                text = r0.get("descripcion", "")
+                prov = f"{r0.get('clave', '')}WithoutNumerationRecovered"
+                meta = {"sourceAnswerId": a.get("id"), "sourceQuestionId": qnode.get("id"),
+                        "sourceSectionId": sec.get("id"), "sourceSectionIndex": si, "createdAt": now + n}
+                exchange = {"provider": prov, "data": text, "dataPrimaryLang": text, "hasDannoRecuperado": False,
+                            "idTempData": r0.get("idTempData", ""), "_modalMetadata": meta | {"objectType": prov}}
+        elif a.get("genericModal") == "datosAtestadoAnterior":
+            errores.append({"campo": campo, "mensaje": "Datos del atestado anterior: aún no comprobado en real; contesta "
+                                                       "que no los conoce y apórtalos en comisaría."})
+            text = ""
         elif (a.get("objectSidenpol") or {}).get("type") == "ovdExteriorVehiculoTable":
             piezas = [m for m in modales or [] if m.get("tipo") == "pieza"]
             if not piezas:

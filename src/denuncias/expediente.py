@@ -89,7 +89,7 @@ def objeto_vacio(o: dict) -> bool:
 
 
 # Tipos donde los objetos son opcionales (p. ej. solo si había algo dentro del vehículo).
-OBJETOS_OPCIONALES = {"robo-de-vehiculo", "vehiculo-apropiacion-indebida", "recuperacion-vehiculo",
+OBJETOS_OPCIONALES = {"robo-de-vehiculo", "vehiculo-apropiacion-indebida",
                       "robo-vehiculo-interior", "vehiculo-robo-movilidad-personal"}
 
 
@@ -224,7 +224,9 @@ def validate(exp: dict, *, for_submit: bool = False, today: dt.date | None = Non
 
     if "objetos" in tipo.bloques:
         objs = [o for o in exp.get("objetos") or [] if not objeto_vacio(o)]
-        if not objs and tipo.id not in OBJETOS_OPCIONALES:
+        if not objs and tipo.id == "recuperacion-vehiculo":
+            err("objetos", "La web exige al menos un objeto recuperado además del vehículo (si no, no deja seguir).")
+        elif not objs and tipo.id not in OBJETOS_OPCIONALES:
             err("objetos", "Indica al menos un objeto o documento.")
         for i, o in enumerate(objs):
             t = tipo_objeto(o)
@@ -245,7 +247,7 @@ def validate(exp: dict, *, for_submit: bool = False, today: dt.date | None = Non
                     err(f"objetos[{i}].imei", "Móvil con IMEI: aún no comprobado en real; déjalo vacío.")
             elif not str(o.get("descripcion", "")).strip() and not str(o.get("categoria", "")).strip():
                 err(f"objetos[{i}]", "Falta categoría o descripción.")
-            if t != "tarjeta" and o.get("valor_eur") is None:
+            if t != "tarjeta" and o.get("valor_eur") is None and tipo.id != "recuperacion-vehiculo":
                 warn(f"objetos[{i}].valor_eur", "La web pide el valor (o una estimación).")
     if "vehiculo" in tipo.bloques:
         v = exp.get("vehiculo") or {}

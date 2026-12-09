@@ -58,7 +58,7 @@ TIPOS: list[Tipo] = [
        "Robo de bicicleta o vehículo de movilidad personal (patinete, monociclo)", "vehiculos", "V0",
        "646dc8aec6df9b58f9cafb2d", BASE + VMP + STORY, ["vehiculo", "autores"], "vmpTheft"),
     _t("recuperacion-vehiculo", "recuperacion-vehiculo", "7", "Recuperación de vehículo", "recuperacion", "V1",
-       "646dc82fc6df9b58f9cafb19", BASE + VEHICLE + STORY, ["vehiculo"], "recoveredVehicle"),
+       "646dc82fc6df9b58f9cafb19", BASE + VEHICLE + STORY, ["vehiculo", "objetos"], "recoveredVehicle"),
     _t("robo-vehiculo-interior", "robo-vehiculo-interior", "8", "Robo en interior de vehículo", "vehiculos", "V2",
        "646dc872c6df9b58f9cafb23", BASE + VEHICLE + STORY, ["vehiculo", "objetos", "autores"], "vehicleInterior"),
     _t("robo-vehiculo-exterior", "robo-vehiculo-exterior", "9", "Hurto en exterior de vehículo", "vehiculos", "V2",

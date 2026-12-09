@@ -58,7 +58,11 @@ Todo lo que imprime en stdout es JSON.
    `colores` y `combustible` (gasolina, gasoil, hibrido, hibridoEnchufable, electrico, gnc, gnl, glp, hidrogeno). En
    bicicleta/VMP (`vehiculo-robo-movilidad-personal`): `vehiculo.tipo: "patinete"` (bicicleta, scooter, monociclo,
    segway y hoverboard aún salen con código 9), `marca` de `marcas-vehiculo`, `modelo` (obligatorio), `color`
-   opcional, `num_bastidor` o `num_serie_bateria` (al menos uno) y `potencia_w` opcional; sin matrícula. En daños
+   opcional, `num_bastidor` o `num_serie_bateria` (al menos uno) y `potencia_w` opcional; sin matrícula. En
+   recuperación de vehículo la web exige al menos un objeto recuperado además del vehículo: `objetos` con
+   `categoria` de `otros-objetos` y `marca` (sin modelo, color ni valor: aún no comprobados); contesta "sí, he
+   recuperado algo más" y la tabla va sin `texto`. La fecha de la recuperación va en `hecho.fecha_inicio`/`hora_inicio`
+   (la web la copia al fin). "¿Conoce los datos del atestado?" contesta "no" (con datos aún no comprobado). En daños
    en inmueble, `dannos` es una lista de `{objeto, tipo_danno, ubicacion, valoracion_eur}` (uno por daño; sin valoración
    se deja `null`); la pregunta de "relación de daños" se contesta sin `texto` y el CLI escribe la lista como la web. En cargos bancarios,
    `cargos` es una lista de `{fecha, importe_eur, concepto, comercio, localidad, pais, cobrado}` (en euros); la

@@ -122,7 +122,7 @@ def test_diligencia_unknown_code_lists_candidates():
 
 def test_diligencia_other_families_not_calibrated():
     with pytest.raises(NotCalibrated):
-        diligencia.build(filled("recuperacion-vehiculo"), lookup)
+        diligencia.build(filled("vehiculo-apropiacion-indebida"), lookup)
 
 
 # --- relato -------------------------------------------------------------------------------------
@@ -708,3 +708,56 @@ def test_vmp_patinete_como_la_web():
     from denuncias.errors import NotCalibrated
     with pytest.raises(NotCalibrated):
         diligencia.build(e, lookup)
+
+
+LISTAS[("otros-objetos", None)].append({"clave": "1509", "valor": "HERRAMIENTAS"})
+
+
+def test_recuperacion_vehiculo_como_la_web():
+    e = exp_vehiculo()
+    e["tipo"] = "recuperacion-vehiculo"
+    e["objetos"] = [dict(expediente.OBJETO)]
+    assert any(x["campo"] == "objetos" for x in expediente.validate(e)["errores"])
+    e["objetos"] = [dict(expediente.OBJETO, categoria="herramientas", marca="Bosch")]
+    assert not any(x["campo"].startswith("objetos") for x in expediente.validate(e)["errores"])
+    d = diligencia.build(e, lookup)
+    assert d["tipoDiligencia"] == "V1" and d["asunto"] == "Recuperación de vehículo"
+    assert set(d) == {"asunto", "asuntoSecondaryLang", "tipoDiligencia", "idLogic", "comparecenciaEspecificaVehiculo",
+                      "hasSurveillanceCameras"}
+    esp = d["comparecenciaEspecificaVehiculo"]
+    assert esp["vehiculo"]["placas"] == "0" and esp["vehiculo"]["documentos"] == "0"
+    assert esp["hecho"]["fechaHoraFin"] == esp["hecho"]["fechaHoraInicio"]
+    modales = diligencia.objetos_modales(d)
+    (r,) = esp["objetos"]["otros"]
+    assert {k: v for k, v in r.items() if k != "idTempData"} == {
+        "cantidad": "1", "codigoObjeto": "1509", "color": "", "descripcion": "HERRAMIENTAS de la marca Bosch",
+        "marca": "Bosch", "modelo": "", "tipoDanno": "", "ubicacion": "", "valoracion": ""}
+    diligencia.aplicar(d, [{"formulario": "vehiculo", "campo": "aseguradora", "valor": ""},
+                           {"formulario": "vehiculo", "campo": "placas", "valor": "2"}])
+    assert "aseguradora" not in esp["vehiculo"] and esp["vehiculo"]["placas"] == "2"
+    tpl = {"es": {"header": {}, "questionsTemplate": [{"id": "s", "id_logico": "efectos-recuperados-vehiculo",
+        "requirementsToBeShown": [], "questions": [
+            {"id": "a", "questions": "¿Ha recuperado algo más?", "answers": [
+                {"id": "a2", "text": "sí", "radio": True, "questions": [
+                    {"id": "a2a", "questions": "Describa", "answers": [
+                        {"id": "a2a0", "objectSidenpol": {"type": "ovdTableRecovered"}, "radio": False,
+                         "questions": []}]}]}]},
+            {"id": "f", "questions": "¿Cuándo?", "answers": [
+                {"id": "f0", "type": "date-time-start-end-complaint", "radio": False, "questions": []}]}]}]}}
+    r = relato.resolve(tpl, [{"seccion": "efectos-recuperados-vehiculo", "pregunta": "a", "respuesta": "a2"},
+                             {"seccion": "efectos-recuperados-vehiculo", "pregunta": "a2a", "respuesta": "a2a0"},
+                             {"seccion": "efectos-recuperados-vehiculo", "pregunta": "f", "respuesta": "f0",
+                              "texto": "2026-12-08 10:00"}], modales=modales)
+    assert r["errores"] == []
+    ans = r["secciones"][0]["answers"]
+    assert ans[1]["text"] == "HERRAMIENTAS de la marca Bosch"
+    ex = ans[1]["exchangeData"]
+    assert ex["provider"] == "herramientasWithoutNumerationRecovered" and ex["idTempData"] == r_id(d, modales)
+    assert ans[2]["text"] == "el día 08/12/2026 a las 10:00 horas"
+    e["objetos"][0]["valor_eur"] = 50
+    with pytest.raises(ValidationFailed):
+        diligencia.build(e, lookup)
+
+
+def r_id(d, modales):
+    return modales[0]["idTempData"]

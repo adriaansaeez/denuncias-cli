@@ -15,6 +15,7 @@ Para los demás tipos el CLI no adivina: lanza NotCalibrated.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import secrets
 import unicodedata
 from typing import Any, Callable
@@ -53,14 +54,15 @@ ASUNTO = {"robo-con-fuerza-domicilio": "Robo con fuerza en domicilio",
           "dannos-vehiculo": "Daños intencionados en vehículo",
           "robo-vehiculo-interior": "Robo en interior de vehículo",
           "robo-vehiculo-exterior": "Hurto en exterior de vehículo",
-          "vehiculo-robo-movilidad-personal": "Robo/Hurto de uso de vehículo"}
+          "vehiculo-robo-movilidad-personal": "Robo/Hurto de uso de vehículo",
+          "recuperacion-vehiculo": "Recuperación de vehículo"}
 # Familias cuya forma se ha comprobado en real.
 CALIBRADAS = {"comparecenciaEspecificaExtravioOSubstraccion", "comparecenciaEspecificaSubstraccion",
               "comparecenciaEspecificaVehiculo", "comparecenciaEspecificaDannos",
               "comparecenciaEspecificaFraudeInformatico"}
 # Familias donde solo algunos tipos están comprobados (los demás de la familia pueden cambiar).
 SOLO_TIPOS = {"comparecenciaEspecificaVehiculo": {"robo-de-vehiculo", "robo-vehiculo-interior", "robo-vehiculo-exterior",
-                                                     "vehiculo-robo-movilidad-personal"},
+                                                     "vehiculo-robo-movilidad-personal", "recuperacion-vehiculo"},
               "comparecenciaEspecificaDannos": {"dannos-inmueble", "dannos-vehiculo"}}
 # Combustible: la web guarda un código (0 gasolina, 1 gasóleo, 2 otros) y el detalle.
 COMBUSTIBLES = {"gasolina": "0", "gasoil": "1", "gasoleo": "1", "diesel": "1", "hibrido": "2",
@@ -278,12 +280,43 @@ def descripcion_pieza(nombre: str, o: dict, color_texto: str = "") -> str:
     return txt
 
 
-def objetos(objs: list[dict], cod: Codigos) -> dict:
+def _clave_objeto(nombre: str) -> str:
+    """'OTROS EFECTOS PERSONALES' → 'otrosEfectosPersonales' (clave del proveedor de la web; solo 'herramientas' visto)."""
+    palabras = [w for w in re.split(r"[^a-z0-9]+", _norm(nombre)) if w]
+    return (palabras[0] + "".join(w.capitalize() for w in palabras[1:])) if palabras else ""
+
+
+def objeto_recuperado(i: int, o: dict, cod: Codigos) -> dict | None:
+    """Objeto de la tabla "Objetos recuperados" (`ovdTableRecovered`), visto en real 2026-12-09 con unas herramientas."""
+    for f in ("modelo", "color", "descripcion"):
+        if str(o.get(f) or "").strip():
+            cod.errores.append({"campo": f"objetos[{i}].{f}", "mensaje": "Objeto recuperado: solo se ha comprobado en real "
+                                                                         "con categoría y marca; deja este campo vacío."})
+    if o.get("valor_eur") is not None or int(o.get("cantidad") or 1) != 1:
+        cod.errores.append({"campo": f"objetos[{i}]", "mensaje": "Objeto recuperado: valoración y varias unidades aún no "
+                                                                 "comprobadas en real (la web no ofrecía la opción)."})
+    codigo = cod.codigo(f"objetos[{i}].categoria", "otros-objetos", o.get("categoria"))
+    nombre = cod.literal("otros-objetos", codigo) or str(o.get("categoria", ""))
+    marca = str(o.get("marca", "")).strip()
+    desc = nombre.upper() + (f" de la marca {marca}" if marca else "")
+    return {"cantidad": "1", "codigoObjeto": codigo, "color": "", "descripcion": desc,
+            "idTempData": secrets.token_hex(6), "marca": marca, "modelo": "", "tipoDanno": "", "ubicacion": "",
+            "valoracion": "", "_cli": {"tipo": "recuperado", "clave": _clave_objeto(nombre)}}
+
+
+def objetos(objs: list[dict], cod: Codigos, recuperados: bool = False) -> dict:
     out: dict[str, Any] = {"valorObjetoUnsigned": "", "armas": [], "drogas": [], "artes": [], "docExps": [],
                            "joyas": [], "objNums": [], "otros": []}
     total = 0.0
     for i, o in enumerate(objs):
         if objeto_vacio(o):
+            continue
+        if recuperados:
+            if tipo_objeto(o) not in ("", "otro"):
+                cod.errores.append({"campo": f"objetos[{i}].tipo", "mensaje": "En la recuperación de vehículo solo está "
+                                                                              "comprobado un objeto normal (tipo '')."})
+                continue
+            out["otros"].append(objeto_recuperado(i, o, cod))
             continue
         valor = o.get("valor_eur")
         t = tipo_objeto(o)
@@ -376,13 +409,19 @@ def build(exp: dict, lookup: Lookup) -> dict:
     h = exp.get("hecho") or {}
     if attr == "comparecenciaEspecificaFraudeInformatico":
         h = hecho_estafa(exp)
+    elif tipo.id == "recuperacion-vehiculo":
+        # Visto en real: la fecha de la recuperación (`date-time-start-end-complaint`) va a inicio y a fin.
+        h = dict(h, fecha_fin=h.get("fecha_inicio", ""), hora_fin=h.get("hora_inicio", ""))
     esp = {"denunciante": denunciante(exp.get("denunciante") or {}, cod),
            "hecho": hecho(h, cod),
-           "objetos": objetos(exp.get("objetos") or [], cod),
+           "objetos": objetos(exp.get("objetos") or [], cod, recuperados=tipo.id == "recuperacion-vehiculo"),
            "autores": []}
     if attr == "comparecenciaEspecificaVehiculo":
         vmp = tipo.id == "vehiculo-robo-movilidad-personal"
         v = vehiculo_vmp(exp.get("vehiculo") or {}, cod) if vmp else vehiculo(exp.get("vehiculo") or {}, cod)
+        if tipo.id == "recuperacion-vehiculo":
+            # Visto en real: mismo vehículo, pero la web empieza con placas "0" (el cuestionario lo cambia).
+            v["placas"] = "0"
         if tipo.id == "robo-vehiculo-interior":
             # Visto en real: sin llaves ni placas; `documentos` lo pone el cuestionario ("V" o "").
             v = {k: x for k, x in v.items() if k not in ("llaves", "placas")}
@@ -405,7 +444,10 @@ def build(exp: dict, lookup: Lookup) -> dict:
         dil.update(indicadores(exp))
     elif attr in ("comparecenciaEspecificaVehiculo", "comparecenciaEspecificaDannos"):
         ind = indicadores(exp)
-        if tipo.id == "vehiculo-robo-movilidad-personal":
+        if tipo.id == "recuperacion-vehiculo":
+            # Visto en real: solo cámaras (sin testigos ni autores; la inspección ocular no pone bandera).
+            dil["hasSurveillanceCameras"] = ind["hasSurveillanceCameras"]
+        elif tipo.id == "vehiculo-robo-movilidad-personal":
             # Visto en real: sin sección de autores, así que la web no pone hasKnownAuthor/hasSuspectData.
             dil.update({k: ind[k] for k in ("hasWitnessData", "hasSurveillanceCameras")})
         else:
@@ -536,6 +578,8 @@ def aplicar(dil: dict, actualizaciones: list[dict]) -> dict:
     for u in actualizaciones or []:
         form, campo = u.get("formulario"), u.get("campo")
         if form and campo and isinstance(dil[attr].get(form), dict):
+            if campo not in dil[attr][form] and u.get("valor", "") == "":
+                continue  # visto en real (recuperación): la web no añade un campo que no existe con valor vacío
             dil[attr][form][campo] = u.get("valor", "")
         elif form == "vehiculo" and campo and isinstance(dil.get("vehiculoOvd"), dict):
             dil["vehiculoOvd"][campo] = u.get("valor", "")
