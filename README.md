@@ -88,20 +88,30 @@ por email** (o Cl@ve/DNIe). El CLI no intenta saltarse nada de eso. `denuncias a
 Chrome o Edge que ya tengas instalado (si no hay ninguno, descarga Chromium la primera vez), la persona completa el acceso y el CLI guarda el token en `~/.config/denuncias-cli/session.json`
 (permisos 0600). La sesión dura como mucho 2 horas y la denuncia tiene que terminarse dentro de ella.
 
-## Estado (v0.2)
+## Estado (v0.6)
 
-- ✅ Catálogo completo, triage oficial, información previa, expediente, validación y perfil del denunciante.
-- ✅ Sesión, cuestionario en vivo y listas de opciones.
-- ✅ Estructura de `diligencia` comprobada en la web real (con datos de prueba) para **extravío, hurto,
-  recuperación de efectos, robo con fuerza** (domicilio; el resto de robos con fuerza comparten la misma
-  familia) **, robo de vehículo completo, robo de patinete (VMP), recuperación de vehículo, robo en el interior del vehículo, hurto de piezas exteriores, daños en inmueble y en vehículo, y cargos bancarios no autorizados** (relación de daños y lista de cargos escritas igual que la web); respuestas del cuestionario que escriben en la diligencia; objetos `otros`, `joyas`, tarjetas de pago y móviles (sin número de tarjeta ni IMEI); preguntas de fecha, de escribir y de selección múltiple; códigos de país, provincia, municipio, vía, tipo de lugar y objetos resueltos en vivo.
+Cada tipo se ha recorrido en la web real con datos de prueba, sin llegar a generar el borrador, y el CLI
+reproduce la `diligencia` y las respuestas tal como las guarda la web.
+
+| Tipo (`denuncias tipos`) | Estado |
+|---|---|
+| extravio, hurto, recuperacion-efectos | ✅ comprobado |
+| robo-con-fuerza-* (domicilio, habitado, garaje, establecimiento, vivienda vacacional, hotel) | ✅ comprobado (misma familia) |
+| robo-de-vehiculo, robo-vehiculo-interior, robo-vehiculo-exterior, recuperacion-vehiculo | ✅ comprobado |
+| vehiculo-robo-movilidad-personal | ✅ patinete; ⏳ bicicleta, scooter, monociclo, segway y hoverboard |
+| dannos-inmueble, dannos-vehiculo | ✅ comprobado |
+| estafa-bancaria (cargos no autorizados) | ✅ comprobado |
+| vehiculo-apropiacion-indebida, hurto-establecimiento, dannos-comunidad-propietarios | ❌ solo profesionales: la web lo tiene temporalmente no disponible |
+| permiso-menores | ❌ la web lo tiene temporalmente no disponible |
+
+Dentro de los tipos comprobados, aún salen con código 9 o con error de validación: tarjetas con número, móviles
+con IMEI y documentos de identidad (hacen falta números reales), los datos de un atestado anterior y, en la
+recuperación de vehículo, más de un objeto recuperado o con modelo, color o valor.
+
 - 🧪 **Envío por la vía de comisaría (experimental).** `enviar` → `cerrar` reproduce las llamadas de la web
   (`generate-text`, `complaint-draft`, `job-status`, `download-pdf`, `complaint-receipt`, `cancel-complaint`),
   pero hechas por el CLI aún **no se han validado contra la web real**. Por eso exigen `--experimental` además
   de `--confirmo`. Sin él salen con código 9 y la persona puede presentarla en la web con `denuncias abrir`.
-- ⏳ Tarjetas con número, móviles con IMEI y documentos de identidad robados, bicicletas y otros
-  VMP que no sean patinete y apropiación indebida, y permiso de menores (la web lo tiene temporalmente no disponible): salen con código 9 hasta comprobar
-  su estructura en real.
 - ❌ Firma con Cl@ve o DNIe: fuera de alcance.
 
 Cosas de la web que conviene saber:
