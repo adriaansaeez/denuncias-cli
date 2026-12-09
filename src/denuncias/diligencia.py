@@ -19,6 +19,7 @@ import unicodedata
 from typing import Any, Callable
 
 from . import catalog
+from .expediente import objeto_vacio
 from .errors import NotCalibrated, ValidationFailed
 
 # Tipo (id_logic) → atributo específico de la diligencia (tabla `ye` del bundle de la web).
@@ -44,9 +45,16 @@ ESPECIFICA = {
     "permiso-menores": "autorizacionMenor",
 }
 # `asunto` que pone la web cuando no coincide con el nombre del catálogo (visto en real).
-ASUNTO = {"robo-con-fuerza-domicilio": "Robo con fuerza en domicilio"}
+ASUNTO = {"robo-con-fuerza-domicilio": "Robo con fuerza en domicilio",
+          "robo-de-vehiculo": "Robo/Hurto de uso de vehículo"}
 # Familias cuya forma se ha comprobado en real.
-CALIBRADAS = {"comparecenciaEspecificaExtravioOSubstraccion", "comparecenciaEspecificaSubstraccion"}
+CALIBRADAS = {"comparecenciaEspecificaExtravioOSubstraccion", "comparecenciaEspecificaSubstraccion",
+              "comparecenciaEspecificaVehiculo"}
+# Familias donde solo algunos tipos están comprobados (los demás de la familia pueden cambiar).
+SOLO_TIPOS = {"comparecenciaEspecificaVehiculo": {"robo-de-vehiculo"}}
+# Combustible: la web guarda un código (0 gasolina, 1 gasóleo, 2 otros) y el detalle.
+COMBUSTIBLES = {"gasolina": "0", "gasoil": "1", "gasoleo": "1", "diesel": "1", "hibrido": "2",
+                "hibridoenchufable": "2", "electrico": "2", "gnc": "2", "gnl": "2", "glp": "2", "hidrogeno": "2"}
 # Banderas que la web pone en la raíz de la diligencia en robo con fuerza (vistas en real).
 INDICADORES = {
     "inspeccion_ocular": ("hasInspOcular", True),
@@ -213,7 +221,7 @@ def objetos(objs: list[dict], cod: Codigos) -> dict:
                            "joyas": [], "objNums": [], "otros": []}
     total = 0.0
     for i, o in enumerate(objs):
-        if not any(str(v).strip() for v in o.values() if v is not None):
+        if objeto_vacio(o):
             continue
         valor = o.get("valor_eur")
         if str(o.get("tipo", "")).lower() in ("joya", "joyas"):
@@ -247,7 +255,7 @@ def build(exp: dict, lookup: Lookup) -> dict:
     """Devuelve la `diligencia` (sin numAtestado/numDiligencia/plantilla, que pone el servidor)."""
     tipo = catalog.get(exp["tipo"])
     attr = ESPECIFICA.get(tipo.id_logic)
-    if attr not in CALIBRADAS:
+    if attr not in CALIBRADAS or (attr in SOLO_TIPOS and tipo.id not in SOLO_TIPOS[attr]):
         raise NotCalibrated(
             f"La forma de la diligencia para '{tipo.id}' ({attr or 'desconocida'}) aún no está comprobada en real.",
             hint="Presenta este tipo en la web con `denuncias abrir` usando `denuncias resumen`.",
@@ -258,6 +266,9 @@ def build(exp: dict, lookup: Lookup) -> dict:
            "hecho": hecho(exp.get("hecho") or {}, cod),
            "objetos": objetos(exp.get("objetos") or [], cod),
            "autores": []}
+    if attr == "comparecenciaEspecificaVehiculo":
+        esp = {"denunciante": esp["denunciante"], "hecho": esp["hecho"],
+               "vehiculo": vehiculo(exp.get("vehiculo") or {}, cod), "objetos": esp["objetos"], "autores": []}
     if cod.errores:
         raise ValidationFailed("Hay datos que no casan con las listas de la web.", details={"errores": cod.errores})
     asunto = ASUNTO.get(tipo.id, tipo.asunto)
@@ -265,6 +276,44 @@ def build(exp: dict, lookup: Lookup) -> dict:
            "idLogic": tipo.id_logic, attr: esp}
     if attr == "comparecenciaEspecificaSubstraccion":
         dil.update(indicadores(exp))
+    elif attr == "comparecenciaEspecificaVehiculo":
+        ind = indicadores(exp)
+        dil.update({k: ind[k] for k in ("hasKnownAuthor", "hasSuspectData", "hasWitnessData", "hasSurveillanceCameras")})
+    return dil
+
+
+def vehiculo(v: dict, cod: Codigos) -> dict:
+    comb = _norm(v.get("combustible")).replace(" ", "")
+    if comb and comb not in COMBUSTIBLES:
+        cod.errores.append({"campo": "vehiculo.combustible", "mensaje": f"Combustible '{v.get('combustible')}' no válido.",
+                            "validos": sorted(COMBUSTIBLES)})
+    pais = cod.pais("vehiculo.pais", v.get("pais") or "ES")
+    doc = v.get("documentos_sustraidos")
+    return {
+        "color": cod.codigo("vehiculo.color", "colores", v.get("color")),
+        "combustible": COMBUSTIBLES.get(comb, ""),
+        "combustibleDetalle": {"gasoleo": "gasoil", "diesel": "gasoil", "hibridoenchufable": "hibridoEnchufable"}.get(comb, comb),
+        # Valores por defecto de la web; el cuestionario los cambia (ver `aplicar`).
+        "documentos": "V" if doc is True else ("" if doc is False else "0"),
+        "llaves": "0", "placas": "1",
+        "marca": cod.codigo("vehiculo.marca", "marcas-vehiculo", v.get("marca")),
+        "matricula": str(v.get("matricula", "")).upper().replace(" ", "").replace("-", ""),
+        "modelo": str(v.get("modelo", "")),
+        "numBastidor": str(v.get("num_bastidor", "")).upper(),
+        "pais": pais,
+        "tipo": cod.codigo("vehiculo.tipo", "vehiculos", v.get("tipo")),
+    }
+
+
+def aplicar(dil: dict, actualizaciones: list[dict]) -> dict:
+    """Aplica lo que el cuestionario escribe en la diligencia (`updateDiligencia` de la plantilla)."""
+    attr = next((k for k in dil if k.startswith("comparecencia") or k == "autorizacionMenor"), None)
+    if not attr:
+        return dil
+    for u in actualizaciones or []:
+        form, campo = u.get("formulario"), u.get("campo")
+        if form and campo and isinstance(dil[attr].get(form), dict):
+            dil[attr][form][campo] = u.get("valor", "")
     return dil
 
 

@@ -21,6 +21,12 @@ Otros tipos de respuesta (vistos en robo con fuerza):
   autoras llegó a ver?"): `texto` con lo que se escribiría (un número, una descripción...).
 - Selección múltiple ("Seleccione todas las opciones que correspondan"): `respuesta` puede ser una
   lista de ids, p. ej. `["a0", "a2"]`.
+- Fecha sola (`type: date`): `texto` "YYYY-MM-DD". Importe (`currencyValue`): `texto` con el número.
+- Lista para marcar de la web (`genericModal`, p. ej. quién tiene llaves del vehículo): `texto` con lo
+  marcado.
+
+Algunas respuestas escriben en la diligencia (`updateDiligencia`, p. ej. si la documentación del
+vehículo estaba dentro → `vehiculo.documentos = "V"`); salen en `actualizaciones` y `preparar` las aplica.
 
 Este módulo comprueba las respuestas contra la plantilla en vivo y las convierte al formato que la
 web guarda (`assistext_answers_backup`) y envía a `/a7t/templates/generate-text` (`answersPicked`).
@@ -70,27 +76,48 @@ def _es_fecha(a: dict) -> bool:
     return str(a.get("type") or "").startswith("date-time")
 
 
+def _es_dia(a: dict) -> bool:
+    return str(a.get("type") or "") == "date"
+
+
 def _es_fin(a: dict) -> bool:
-    return "end" in str(a.get("type") or "")
+    return "end-complaint" in str(a.get("type") or "")
+
+
+def _de_hecho(a: dict) -> bool:
+    """Fechas del propio hecho (inicio o descubrimiento): se pueden sacar de `hecho`."""
+    t = str(a.get("type") or "")
+    return t.endswith("start-complaint") or t.endswith("end-complaint")
+
+
+def _euros(v: str) -> str | None:
+    try:
+        n = float(str(v).replace(",", "."))
+    except ValueError:
+        return None
+    entero = f"{n:,.2f}".rstrip("0").rstrip(".").replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"{entero} euros (EUR)"
 
 
 def _es_campo(a: dict) -> bool:
     """Respuesta sin opción que elegir: la web muestra un campo para escribir."""
     return (not a.get("radio") and not str(a.get("text") or "").strip() and a.get("redaction") is None
-            and not a.get("list") and not _es_fecha(a) and not a.get("objectSidenpol")
-            and not a.get("calidadDenunciante") and not a.get("filiation"))
+            and not a.get("list") and not _es_fecha(a) and not _es_dia(a) and not a.get("objectSidenpol")
+            and not a.get("calidadDenunciante") and not a.get("filiation") and not a.get("currencyValue")
+            and not a.get("genericModal"))
 
 
 def _fecha_texto(a: dict, valor: str, hecho: dict) -> tuple[str, dict | None, str | None]:
     """→ (texto, dateParts, error)."""
     v = valor.strip()
-    if not v:
+    if not v and _de_hecho(a):
         f, h = ((hecho.get("fecha_fin"), hecho.get("hora_fin")) if _es_fin(a)
                 else (hecho.get("fecha_inicio"), hecho.get("hora_inicio")))
         v = f"{f or ''} {h or ''}".strip()
     m = _FECHA.match(v)
     if not m:
-        return "", None, "Fecha y hora: pon `texto` como 'YYYY-MM-DD HH:MM' (o rellena las fechas de `hecho`)."
+        return "", None, ("Fecha y hora: pon `texto` como 'YYYY-MM-DD HH:MM'"
+                          + (" (o rellena las fechas de `hecho`)." if _de_hecho(a) else "."))
     y, mo, d, hh, mi = m.groups()
     fecha, hora = f"{d}/{mo}/{y}", f"{hh}:{mi or '00'}"
     if _es_fin(a):
@@ -100,6 +127,7 @@ def _fecha_texto(a: dict, valor: str, hecho: dict) -> tuple[str, dict | None, st
     return txt, {"date": fecha, "time": hora}, None
 
 
+NUMERICOS = {"number", "car-kilometers"}
 _FECHA = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):?(\d{2})?$")
 
 
@@ -109,10 +137,11 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
     errores: list[dict] = []
     avisos: list[dict] = []
     por_seccion: dict[int, dict[str, Any]] = {}
+    actualizaciones: list[dict] = []
     now = int(time.time() * 1000)
 
     if not isinstance(respuestas, list):
-        return {"secciones": [], "avisos": [], "errores": [{
+        return {"secciones": [], "avisos": [], "actualizaciones": [], "errores": [{
             "campo": "relato.respuestas_cuestionario",
             "mensaje": "Debe ser una lista de {seccion, pregunta, respuesta[, texto]} en orden."}]}
 
@@ -146,10 +175,33 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
         a = answers[ai]
         texto_libre = str(r.get("texto", "")).strip()
         date_parts = None
-        if multi and len(ids) > 1 and any(not answers[i].get("radio") for i in pos):
+        if multi and len(ids) > 1 and not qnode.get("multiSelect") and any(not answers[i].get("radio") for i in pos):
             errores.append({"campo": campo, "mensaje": "Solo las preguntas de opciones admiten varias respuestas."})
             continue
-        if _es_fecha(a):
+        ms = qnode.get("multiSelect") or {}
+        if ms and len(ids) < int(ms.get("min") or 1):
+            errores.append({"campo": campo, "mensaje": f"Elige al menos {ms.get('min')} opción(es)."})
+        if multi and len(ids) > 1 or ms:
+            text = ", ".join(answers[i].get("value") or answers[i].get("text") or "" for i in pos)
+        elif _es_dia(a):
+            m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", texto_libre)
+            if not m:
+                errores.append({"campo": f"{campo}.texto", "mensaje": "Fecha: pon `texto` como 'YYYY-MM-DD'."})
+                text = ""
+            else:
+                text = f"{m.group(3)}/{m.group(2)}/{m.group(1)}"
+        elif a.get("currencyValue"):
+            text = _euros(texto_libre) if texto_libre else None
+            if not text:
+                errores.append({"campo": f"{campo}.texto", "mensaje": "Importe en euros: pon `texto` con el número (p. ej. '5000')."})
+                text = ""
+        elif a.get("genericModal"):
+            if not texto_libre:
+                errores.append({"campo": f"{campo}.texto",
+                                "mensaje": f"'{qnode.get('questions', '')}' abre una lista para marcar en la web: pon en "
+                                           "`texto` lo que se marcaría (p. ej. 'la propia persona denunciante')."})
+            text = texto_libre
+        elif _es_fecha(a):
             text, date_parts, e = _fecha_texto(a, texto_libre, hecho or {})
             if e:
                 errores.append({"campo": f"{campo}.texto", "mensaje": e})
@@ -165,9 +217,15 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
             if not texto_libre:
                 errores.append({"campo": f"{campo}.texto",
                                 "mensaje": f"'{qnode.get('questions', '')}' se contesta escribiendo: falta `texto`."})
-            text = texto_libre
+            text = int(texto_libre) if texto_libre.isdigit() and str(a.get("type") or "") in NUMERICOS else texto_libre
         else:
             text = a.get("value") or a.get("text") or ""
+        for i in pos:
+            for u in answers[i].get("updateDiligencia") or []:
+                valor = u.get("value", "")
+                if valor == "" and a.get("list"):
+                    valor = texto_libre
+                actualizaciones.append({"formulario": u.get("formName"), "campo": u.get("property"), "valor": valor})
         if a.get("objectSidenpol") or a.get("calidadDenunciante") or a.get("filiation"):
             avisos.append({"campo": campo, "mensaje": "Esta respuesta abre un formulario de la web (objetos o "
                                                      "personas); sus datos salen del expediente."})
@@ -221,7 +279,8 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
         avisos.append({"campo": "relato.respuestas_cuestionario",
                        "mensaje": "Secciones condicionales sin contestar (la web solo las muestra según el tipo y "
                                   "respuestas anteriores); revisa si aplican.", "secciones": secciones_cond})
-    return {"secciones": [por_seccion[k] for k in sorted(por_seccion)], "errores": errores, "avisos": avisos}
+    return {"secciones": [por_seccion[k] for k in sorted(por_seccion)], "errores": errores, "avisos": avisos,
+            "actualizaciones": actualizaciones}
 
 
 def legales(textos: list[dict] | None) -> str:

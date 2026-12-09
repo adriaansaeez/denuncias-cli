@@ -169,6 +169,7 @@ def preparar(c: Client, exp: dict) -> dict:
     tpl = unwrap(c.get(f"/a7t/templates/es/{tid}", auth=True, raw=True))
     resp = (exp.get("relato") or {}).get("respuestas_cuestionario") or []
     cuest = relato.resolve(tpl, resp, hecho=exp.get("hecho") or {})
+    diligencia.aplicar(dil, cuest.get("actualizaciones") or [])
     return {"tipo": tipo.id, "template_id": tid, "diligencia": dil, "cuestionario": cuest,
             "listo": not cuest["errores"], "_tpl": tpl}
 

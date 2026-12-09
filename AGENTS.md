@@ -39,11 +39,15 @@ Todo lo que imprime en stdout es JSON.
    `relato.respuestas_cuestionario`: `{"seccion": "<id_logico>", "pregunta": "<id>", "respuesta": "<id>"}`, más
    `"texto"` en las respuestas de texto libre (`redaction`), en los campos de escribir sin opciones (p. ej. un
    número de personas) o la clave elegida en las de lista (`list`). Fechas (`type` `date-time-*`): `"texto":
-   "YYYY-MM-DD HH:MM"`, o nada y se toman de `hecho`. Selección múltiple: `"respuesta": ["a0", "a2"]`. Escribe
+   "YYYY-MM-DD HH:MM"`, o nada y se toman de `hecho`. Fecha sola (`type: date`): `"YYYY-MM-DD"`. Importe
+   (`currencyValue`): el número. Lista para marcar (`genericModal`): lo marcado. Selección múltiple:
+   `"respuesta": ["a0", "a2"]`. Escribe
    también `relato.texto` en primera persona para el resumen. Usa códigos o nombres de las listas en provincia,
    municipio, tipo de vía, `hecho.naturaleza_lugar` y `objetos[].categoria`. Joyas: `objetos[].tipo: "joya"`
    con `categoria` de `denuncias opciones joyas` y `material` de `denuncias opciones materiales`. En robo con
-   fuerza rellena `hecho.indicadores` según lo contestado (inspección ocular, cámaras, testigos). Comprueba todo con
+   fuerza rellena `hecho.indicadores` según lo contestado (inspección ocular, cámaras, testigos). En robo de
+   vehículo, `vehiculo.tipo` de `denuncias opciones vehiculos`, `marca` de `marcas-vehiculo`, `color` de
+   `colores` y `combustible` (gasolina, gasoil, hibrido, hibridoEnchufable, electrico, gnc, gnl, glp, hidrogeno). Comprueba todo con
    `denuncias preparar exp.json` (solo lectura) hasta que salga `"listo": true` y sin errores.
 7. **Revisión:** `denuncias resumen exp.json` → enséñale `texto` tal cual. Si confirma, pon a `true` las
    `declaraciones` y ejecuta `denuncias validar exp.json --para-enviar`.

@@ -7,7 +7,7 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from denuncias import diligencia, perfil, relato, session as sess, submit
+from denuncias import diligencia, expediente, perfil, relato, session as sess, submit
 from denuncias.cli import app
 from denuncias.client import Client
 from denuncias.errors import NotCalibrated, ValidationFailed
@@ -122,7 +122,7 @@ def test_diligencia_unknown_code_lists_candidates():
 
 def test_diligencia_other_families_not_calibrated():
     with pytest.raises(NotCalibrated):
-        diligencia.build(filled("robo-de-vehiculo"), lookup)
+        diligencia.build(filled("robo-vehiculo-interior"), lookup)
 
 
 # --- relato -------------------------------------------------------------------------------------
@@ -289,3 +289,80 @@ def test_relato_multi_needs_child_and_input_text():
     ])
     msgs = " ".join(e["mensaje"] for e in r["errores"])
     assert "YYYY-MM-DD HH:MM" in msgs and "a1a" in msgs
+
+
+# --- robo de vehículo (comparecenciaEspecificaVehiculo), comprobado en real 2026-12-09 ---------------
+
+LISTAS[("vehiculos", None)] = [{"clave": "09V400", "valor": "TURISMO"}, {"clave": "09VT00", "valor": "TURISMO TODOTERRENO"}]
+LISTAS[("marcas-vehiculo", None)] = [{"clave": "00002A", "valor": "SEAT"}]
+LISTAS[("colores", None)].append({"clave": "BL0", "valor": "BLANCO"})
+
+
+def exp_vehiculo():
+    e = exp_listo()
+    e["tipo"] = "robo-de-vehiculo"
+    e["objetos"] = [dict(expediente.OBJETO)]
+    e["vehiculo"] = dict(expediente.VEHICULO, tipo="turismo", marca="seat", modelo="Ibiza", color="blanco",
+                         combustible="gasolina", matricula="9999-zzz")
+    return e
+
+
+def test_diligencia_vehiculo_shape():
+    d = diligencia.build(exp_vehiculo(), lookup)
+    assert d["tipoDiligencia"] == "V0" and d["asunto"] == "Robo/Hurto de uso de vehículo"
+    esp = d["comparecenciaEspecificaVehiculo"]
+    assert list(esp) == ["denunciante", "hecho", "vehiculo", "objetos", "autores"]
+    assert esp["vehiculo"] == {"color": "BL0", "combustible": "0", "combustibleDetalle": "gasolina", "documentos": "0",
+                               "llaves": "0", "placas": "1", "marca": "00002A", "matricula": "9999ZZZ",
+                               "modelo": "Ibiza", "numBastidor": "", "pais": "109", "tipo": "09V400"}
+    assert esp["objetos"]["otros"] == []
+    assert d["hasSurveillanceCameras"] is False and "hasInspOcular" not in d
+
+
+def test_vehiculo_valid_without_objects():
+    from denuncias.expediente import validate
+    e = exp_vehiculo()
+    errs = [x["campo"] for x in validate(e)["errores"]]
+    assert not any(c.startswith("objetos") for c in errs)
+
+
+TPL_VEH = {"es": {"header": {"id": "6409", "id_logic": "robo-de-vehiculo"}, "questionsTemplate": [
+    {"id": "s1", "id_logico": "datos-hecho-robo-vehiculo", "requirementsToBeShown": [], "questions": [
+        {"id": "h", "questions": "¿Documentación dentro?", "answers": [
+            {"id": "h0", "text": "No", "radio": True, "questions": [], "updateDiligencia": [{"formName": "vehiculo", "property": "documentos", "value": ""}]},
+            {"id": "h1", "text": "Sí", "radio": True, "questions": [], "updateDiligencia": [{"formName": "vehiculo", "property": "documentos", "value": "V"}]}]},
+        {"id": "e", "questions": "Valor", "answers": [{"id": "e0", "currencyValue": {"defaultCurrency": True}, "radio": False, "questions": []}]},
+        {"id": "k", "questions": "Kilómetros", "answers": [{"id": "k0", "type": "car-kilometers", "radio": False, "questions": []}]},
+        {"id": "f", "questions": "¿Fecha?", "answers": [{"id": "f0", "text": "", "type": "date", "radio": False, "questions": []}]},
+        {"id": "g", "questions": "¿Qué se sustituyó?", "multiSelect": {"varId": "x", "min": 1}, "answers": [
+            {"id": "g0", "text": "cerraduras", "value": "las cerraduras", "radio": False, "questions": []},
+            {"id": "g1", "text": "mandos", "value": "los mandos o tarjetas", "radio": False, "questions": []}]},
+        {"id": "l", "questions": "¿Quién tiene llaves?", "answers": [{"id": "l0", "text": "no", "radio": False, "genericModal": "vehiculoLlaves", "questions": []}]}]},
+]}}
+
+
+def test_relato_vehiculo_tipos_y_actualizaciones():
+    r = relato.resolve(TPL_VEH, [
+        {"seccion": "datos-hecho-robo-vehiculo", "pregunta": "h", "respuesta": "h1"},
+        {"seccion": "datos-hecho-robo-vehiculo", "pregunta": "e", "respuesta": "e0", "texto": "5000"},
+        {"seccion": "datos-hecho-robo-vehiculo", "pregunta": "k", "respuesta": "k0", "texto": "100000"},
+        {"seccion": "datos-hecho-robo-vehiculo", "pregunta": "f", "respuesta": "f0", "texto": "2026-06-01"},
+        {"seccion": "datos-hecho-robo-vehiculo", "pregunta": "g", "respuesta": ["g0", "g1"]},
+        {"seccion": "datos-hecho-robo-vehiculo", "pregunta": "l", "respuesta": "l0", "texto": "la propia persona denunciante"},
+    ])
+    assert r["errores"] == []
+    t = [a["text"] for a in r["secciones"][0]["answers"]]
+    assert t[1:] == ["5.000 euros (EUR)", 100000, "01/06/2026", "las cerraduras, los mandos o tarjetas",
+                     "la propia persona denunciante"]
+    assert r["actualizaciones"] == [{"formulario": "vehiculo", "campo": "documentos", "valor": "V"}]
+    d = diligencia.aplicar(diligencia.build(exp_vehiculo(), lookup), r["actualizaciones"])
+    assert d["comparecenciaEspecificaVehiculo"]["vehiculo"]["documentos"] == "V"
+
+
+def test_relato_modal_and_currency_need_text():
+    r = relato.resolve(TPL_VEH, [
+        {"seccion": "datos-hecho-robo-vehiculo", "pregunta": "e", "respuesta": "e0"},
+        {"seccion": "datos-hecho-robo-vehiculo", "pregunta": "l", "respuesta": "l0"},
+    ])
+    msgs = " ".join(e["mensaje"] for e in r["errores"])
+    assert "Importe" in msgs and "marcar" in msgs

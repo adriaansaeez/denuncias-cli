@@ -57,6 +57,15 @@ EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 DNI_LETTERS = "TRWAGMYFPDXBNJZSQVHLCKE"
 
 
+def objeto_vacio(o: dict) -> bool:
+    """Un objeto de la plantilla sin tocar (`cantidad` y `tipo` no cuentan)."""
+    return not any(str(v).strip() for k, v in (o or {}).items() if v is not None and k not in ("cantidad", "tipo"))
+
+
+# Tipos donde los objetos son opcionales (p. ej. solo si había algo dentro del vehículo).
+OBJETOS_OPCIONALES = {"robo-de-vehiculo", "vehiculo-apropiacion-indebida", "recuperacion-vehiculo"}
+
+
 def skeleton(tipo: catalog.Tipo) -> dict:
     exp: dict[str, Any] = {
         "tipo": tipo.id,
@@ -182,8 +191,8 @@ def validate(exp: dict, *, for_submit: bool = False, today: dt.date | None = Non
             err(f"hecho.lugar.{f}", "Obligatorio.")
 
     if "objetos" in tipo.bloques:
-        objs = [o for o in exp.get("objetos") or [] if any(str(v).strip() for v in o.values() if v is not None)]
-        if not objs:
+        objs = [o for o in exp.get("objetos") or [] if not objeto_vacio(o)]
+        if not objs and tipo.id not in OBJETOS_OPCIONALES:
             err("objetos", "Indica al menos un objeto o documento.")
         for i, o in enumerate(objs):
             if not str(o.get("descripcion", "")).strip() and not str(o.get("categoria", "")).strip():
