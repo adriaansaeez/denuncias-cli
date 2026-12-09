@@ -14,12 +14,12 @@
     #a-line u { text-decoration: none; background: linear-gradient(#ffd400,#ffd400) 0 92%/100% 12px no-repeat; }
   </style>
   <div id="root" data-composition-id="agents" data-width="1920" data-height="1080">
-    <div id="a1" class="a-shot clip" data-start="0.0" data-duration="0.6" data-track-index="0"><div id="a1b" class="a-bub"><img class="a-img a-insimg" src="assets/logos/instinct.png" alt=""></div></div>
-    <div id="a2" class="a-shot clip" data-start="0.6" data-duration="0.6" data-track-index="0"><div id="a2b" class="a-bub"><img class="a-img" src="assets/logos/chatgpt.svg" alt=""></div></div>
-    <div id="a3" class="a-shot clip" data-start="1.2" data-duration="0.6" data-track-index="0"><div id="a3b" class="a-bub"><img class="a-img" src="assets/logos/claude.svg" alt=""></div></div>
-    <div id="a4" class="a-shot clip" data-start="1.8" data-duration="0.6" data-track-index="0"><div id="a4b" class="a-bub"><img class="a-img" src="assets/logos/muse.svg" alt=""></div></div>
-    <div id="a5" class="a-shot clip" data-start="2.4" data-duration="0.6" data-track-index="0"><div id="a5b" class="a-bub"><img class="a-img" src="assets/logos/grok.svg" alt=""></div></div>
-    <div id="a-all" class="a-shot clip" data-start="3.0" data-duration="2.1" data-track-index="0">
+    <div id="a1" class="a-shot clip" data-start="0" data-duration="0.3" data-track-index="0"><div id="a1b" class="a-bub"><img class="a-img a-insimg" src="assets/logos/instinct.png" alt=""></div></div>
+    <div id="a2" class="a-shot clip" data-start="0.3" data-duration="0.3" data-track-index="0"><div id="a2b" class="a-bub"><img class="a-img" src="assets/logos/chatgpt.svg" alt=""></div></div>
+    <div id="a3" class="a-shot clip" data-start="0.6" data-duration="0.3" data-track-index="0"><div id="a3b" class="a-bub"><img class="a-img" src="assets/logos/claude.svg" alt=""></div></div>
+    <div id="a4" class="a-shot clip" data-start="0.9" data-duration="0.3" data-track-index="0"><div id="a4b" class="a-bub"><img class="a-img" src="assets/logos/muse.svg" alt=""></div></div>
+    <div id="a5" class="a-shot clip" data-start="1.2" data-duration="0.3" data-track-index="0"><div id="a5b" class="a-bub"><img class="a-img" src="assets/logos/grok.svg" alt=""></div></div>
+    <div id="a-all" class="a-shot clip" data-start="1.5" data-duration="1.05" data-track-index="0">
       <div id="a-row">
         <div class="a-bub"><img class="a-img a-insimg" src="assets/logos/instinct.png" alt=""></div>
         <div class="a-bub"><img class="a-img" src="assets/logos/chatgpt.svg" alt=""></div>
@@ -33,11 +33,11 @@
   <script>
     const tl = gsap.timeline({ paused: true });
     ["#a1b","#a2b","#a3b","#a4b","#a5b"].forEach((s,i) => {
-      tl.fromTo(s, { scale: 0.5, rotation: i % 2 ? 6 : -6 }, { scale: 1, rotation: 0, duration: 0.22, ease: "back.out(2)" }, i * 0.6);
-      tl.fromTo(s, { y: 0 }, { y: -16, duration: 0.38, ease: "none" }, i * 0.6 + 0.22);
+      tl.fromTo(s, { scale: 0.5, rotation: i % 2 ? 6 : -6 }, { scale: 1, rotation: 0, duration: 0.12, ease: "back.out(2)" }, i * 0.3);
+      tl.fromTo(s, { y: 0 }, { y: -16, duration: 0.18, ease: "none" }, i * 0.3 + 0.12);
     });
-    tl.fromTo("#a-row .a-bub", { y: 120, opacity: 0 }, { y: 0, opacity: 1, duration: 0.25, ease: "back.out(1.6)", stagger: 0.06 }, 3.0);
-    tl.fromTo("#a-line", { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: "power3.out" }, 3.35);
+    tl.fromTo("#a-row .a-bub", { y: 120, opacity: 0 }, { y: 0, opacity: 1, duration: 0.18, ease: "back.out(1.6)", stagger: 0.03 }, 1.5);
+    tl.fromTo("#a-line", { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.2, ease: "power3.out" }, 1.62);
     window.__timelines["agents"] = tl;
   </script>
 </template>
