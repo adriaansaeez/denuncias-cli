@@ -47,10 +47,12 @@ ESPECIFICA = {
 # `asunto` que pone la web cuando no coincide con el nombre del catálogo (visto en real).
 ASUNTO = {"robo-con-fuerza-domicilio": "Robo con fuerza en domicilio",
           "robo-de-vehiculo": "Robo/Hurto de uso de vehículo",
-          "dannos-inmueble": "Daños en inmuebles"}
+          "dannos-inmueble": "Daños en inmuebles",
+          "estafa-bancaria": "Cargos bancarios no autorizados"}
 # Familias cuya forma se ha comprobado en real.
 CALIBRADAS = {"comparecenciaEspecificaExtravioOSubstraccion", "comparecenciaEspecificaSubstraccion",
-              "comparecenciaEspecificaVehiculo", "comparecenciaEspecificaDannos"}
+              "comparecenciaEspecificaVehiculo", "comparecenciaEspecificaDannos",
+              "comparecenciaEspecificaFraudeInformatico"}
 # Familias donde solo algunos tipos están comprobados (los demás de la familia pueden cambiar).
 SOLO_TIPOS = {"comparecenciaEspecificaVehiculo": {"robo-de-vehiculo"},
               "comparecenciaEspecificaDannos": {"dannos-inmueble"}}
@@ -187,7 +189,8 @@ def hecho(h: dict, cod: Codigos) -> dict:
         prov = cod.codigo("hecho.lugar.provincia", "provincias", lugar.get("provincia"))
         mun = cod.codigo("hecho.lugar.municipio", "municipios-por-provincia", lugar.get("municipio"), prov) if prov else ""
         via = cod.codigo("hecho.lugar.tipo_via", "vias", lugar.get("tipo_via"), obligatorio=False)
-    nat = cod.codigo("hecho.naturaleza_lugar", "naturaleza-lugar", h.get("naturaleza_lugar"), obligatorio=False)
+    nat = h.get("_naturaleza_codigo") or cod.codigo("hecho.naturaleza_lugar", "naturaleza-lugar", h.get("naturaleza_lugar"),
+                                                    obligatorio=False)
     return {
         "paisComision": pais,
         "lugarPercatado": bool(h.get("lugar_percatado")),
@@ -264,13 +267,18 @@ def build(exp: dict, lookup: Lookup) -> dict:
             details={"tipo": tipo.id, "atributo": attr, "calibradas": sorted(CALIBRADAS)},
         )
     cod = Codigos(lookup)
+    h = exp.get("hecho") or {}
+    if attr == "comparecenciaEspecificaFraudeInformatico":
+        h = hecho_estafa(exp)
     esp = {"denunciante": denunciante(exp.get("denunciante") or {}, cod),
-           "hecho": hecho(exp.get("hecho") or {}, cod),
+           "hecho": hecho(h, cod),
            "objetos": objetos(exp.get("objetos") or [], cod),
            "autores": []}
     if attr == "comparecenciaEspecificaVehiculo":
         esp = {"denunciante": esp["denunciante"], "hecho": esp["hecho"],
                "vehiculo": vehiculo(exp.get("vehiculo") or {}, cod), "objetos": esp["objetos"], "autores": []}
+    elif attr == "comparecenciaEspecificaFraudeInformatico":
+        esp["internet"] = {"cargosNoAutorizados": []}  # lo rellena `aplicar_cargos` con el cuestionario
     elif attr == "comparecenciaEspecificaDannos":
         # Visto en real: `dannos` queda vacío (la lista va en el relato) y la clave es `autor`, en singular.
         esp = {"denunciante": esp["denunciante"], "hecho": esp["hecho"], "dannos": {}, "autor": []}
@@ -284,6 +292,58 @@ def build(exp: dict, lookup: Lookup) -> dict:
     elif attr in ("comparecenciaEspecificaVehiculo", "comparecenciaEspecificaDannos"):
         ind = indicadores(exp)
         dil.update({k: ind[k] for k in ("hasKnownAuthor", "hasSuspectData", "hasWitnessData", "hasSurveillanceCameras")})
+    return dil
+
+
+# Cargos bancarios (visto en real 2026-12-09 y en el bundle: servicio CargoBancarioService).
+MONEDA_EUR = "12"  # clave de "euros (EUR)" en la lista `monedas`
+CARGADO = {True: "assistext.modal.cargo_bancario.charged.true", False: "assistext.modal.cargo_bancario.charged.false"}
+NATURALEZA_INTERNET = "599"  # lo que pone la web cuando los cargos no fueron en un sitio físico
+
+
+def _ddmm(iso: str) -> str:
+    y, m, d = str(iso).split("-")
+    return f"{d}/{m}/{y}"
+
+
+def hecho_estafa(exp: dict) -> dict:
+    """Cargos por internet: lugar = domicilio del denunciante; fechas = primer y último cargo a las 00:01."""
+    h = dict(exp.get("hecho") or {})
+    if not h.get("cargos_presenciales"):
+        h["lugar"] = dict((exp.get("denunciante") or {}).get("domicilio") or {})
+        h["naturaleza_lugar"] = h.get("naturaleza_lugar") or ""
+        h["_naturaleza_codigo"] = NATURALEZA_INTERNET
+    fechas = sorted(str(c.get("fecha")) for c in exp.get("cargos") or [] if c.get("fecha"))
+    if fechas:
+        h.update(fecha_inicio=fechas[0], hora_inicio="00:01", fecha_fin=fechas[-1], hora_fin="00:01")
+    return h
+
+
+def cargos_web(cargos: list[dict]) -> list[dict]:
+    """Cargos como los guarda la web (sessionStorage `cargosBancarios`, y `cargosBancarios` del borrador)."""
+    import secrets
+    out = []
+    for c in cargos:
+        if c.get("importe_eur") is None:
+            continue
+        out.append({"fecha": _ddmm(c.get("fecha", "")), "importe": float(c["importe_eur"]), "moneda": MONEDA_EUR,
+                    "conceptoOperacion": str(c.get("concepto", "")), "comercio": str(c.get("comercio", "")),
+                    "pais": str(c.get("pais") or "ESPAÑA").upper(), "localidad": str(c.get("localidad", "")),
+                    "charged": CARGADO[c.get("cobrado") is not False], "id": secrets.token_hex(6)})
+    return out
+
+
+def aplicar_cargos(dil: dict, cargos: list[dict], tarjeta: dict) -> dict:
+    """`internet.cargosNoAutorizados`: cada cargo con la entidad, tarjeta/cuenta y número del cuestionario."""
+    esp = dil.get("comparecenciaEspecificaFraudeInformatico")
+    if esp is None:
+        return dil
+    esp["internet"] = {"cargosNoAutorizados": [{
+        "id": c["id"], "tipoOrigen": tarjeta.get("chargeType", "tarjeta"),
+        "entidadBancaria": tarjeta.get("bank") or "Entidad bancaria sin especificar",
+        "numeroOrigenPago": tarjeta.get("numeration", ""), "cuentaAsociada": tarjeta.get("linkedBankAccount", ""),
+        "fechaCargo": c["fecha"], "comercioCargo": c["comercio"], "conceptoCargo": c["conceptoOperacion"],
+        "importeCargos": c["importe"]} for c in cargos]}
     return dil
 
 

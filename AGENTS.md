@@ -49,7 +49,12 @@ Todo lo que imprime en stdout es JSON.
    vehículo, `vehiculo.tipo` de `denuncias opciones vehiculos`, `marca` de `marcas-vehiculo`, `color` de
    `colores` y `combustible` (gasolina, gasoil, hibrido, hibridoEnchufable, electrico, gnc, gnl, glp, hidrogeno). En daños
    en inmueble, `dannos` es una lista de `{objeto, tipo_danno, ubicacion, valoracion_eur}` (uno por daño; sin valoración
-   se deja `null`); la pregunta de "relación de daños" se contesta sin `texto` y el CLI escribe la lista como la web. Comprueba todo con
+   se deja `null`); la pregunta de "relación de daños" se contesta sin `texto` y el CLI escribe la lista como la web. En cargos bancarios,
+   `cargos` es una lista de `{fecha, importe_eur, concepto, comercio, localidad, pais, cobrado}` (en euros); la
+   entidad (`denuncias opciones entidades-bancarias`), tarjeta o cuenta y su número se contestan en el cuestionario;
+   la pregunta "Describa los cargos" va sin `texto`. Si los cargos fueron por internet no hace falta `hecho.lugar`
+   (la web usa el domicilio) ni fechas (salen del primer y último cargo); si fueron en un sitio físico pon
+   `hecho.cargos_presenciales: true` y el lugar. Comprueba todo con
    `denuncias preparar exp.json` (solo lectura) hasta que salga `"listo": true` y sin errores.
 7. **Revisión:** `denuncias resumen exp.json` → enséñale `texto` tal cual. Si confirma, pon a `true` las
    `declaraciones` y ejecuta `denuncias validar exp.json --para-enviar`.

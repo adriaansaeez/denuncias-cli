@@ -41,8 +41,10 @@ VEHICULO = {"tipo": "", "matricula": "", "pais": "ES", "marca": "", "modelo": ""
 
 # Un registro por daño, como la lista de la web ("Relación de daños apreciados").
 DANNO = {"objeto": "", "tipo_danno": "", "ubicacion": "", "valoracion_eur": None}
-CARGO = {"fecha": "", "importe_eur": None, "concepto_o_comercio": "", "medio_pago": "", "ultimos_digitos": "",
-         "entidad": ""}
+# Un cargo no autorizado, como el formulario "Cargos bancarios" de la web. La entidad, si es tarjeta o
+# cuenta y su número se contestan en el cuestionario (sección datos-bancarios-estafa).
+CARGO = {"fecha": "", "importe_eur": None, "concepto": "", "comercio": "", "localidad": "", "pais": "ESPAÑA",
+         "cobrado": True}
 AUTOR = {"descripcion": "", "conocido": False, "nombre": ""}
 
 BLOQUES = {
@@ -175,7 +177,9 @@ def validate(exp: dict, *, for_submit: bool = False, today: dt.date | None = Non
 
     h = exp.get("hecho") or {}
     fi = str(h.get("fecha_inicio", ""))
-    if not fi:
+    if tipo.id == "estafa-bancaria" and not fi:
+        pass  # la web toma las fechas de los cargos (el primero y el último)
+    elif not fi:
         err("hecho.fecha_inicio", "Obligatorio (si no se sabe, la fecha más aproximada).")
     elif not DATE.match(fi):
         err("hecho.fecha_inicio", "Formato YYYY-MM-DD.")
@@ -187,9 +191,11 @@ def validate(exp: dict, *, for_submit: bool = False, today: dt.date | None = Non
     if h.get("fecha_fin") and DATE.match(str(h["fecha_fin"])) and fi and DATE.match(fi) and h["fecha_fin"] < fi:
         err("hecho.fecha_fin", "Anterior a la fecha de inicio.")
     lugar = h.get("lugar") or {}
-    for f in ("provincia", "municipio"):
-        if not str(lugar.get(f, "")).strip():
-            err(f"hecho.lugar.{f}", "Obligatorio.")
+    # Cargos por internet: la web pone como lugar el domicilio del denunciante.
+    if tipo.id != "estafa-bancaria" or h.get("cargos_presenciales"):
+        for f in ("provincia", "municipio"):
+            if not str(lugar.get(f, "")).strip():
+                err(f"hecho.lugar.{f}", "Obligatorio.")
 
     if "objetos" in tipo.bloques:
         objs = [o for o in exp.get("objetos") or [] if not objeto_vacio(o)]
@@ -221,9 +227,16 @@ def validate(exp: dict, *, for_submit: bool = False, today: dt.date | None = Non
             if d.get("valoracion_eur") is None:
                 warn(f"dannos[{i}].valoracion_eur", "Sin valoración la web dice que no puede determinarla ahora.")
     if "cargos" in tipo.bloques:
-        cs = [c for c in exp.get("cargos") or [] if c.get("importe_eur") is not None]
+        cs = [c for c in exp.get("cargos") or [] if c.get("importe_eur") is not None or str(c.get("fecha", "")).strip()]
         if not cs:
             err("cargos", "Indica al menos un cargo no autorizado con su importe.")
+        for i, c in enumerate(cs):
+            if c.get("importe_eur") is None:
+                err(f"cargos[{i}].importe_eur", "Obligatorio (en euros).")
+            if not DATE.match(str(c.get("fecha", ""))):
+                err(f"cargos[{i}].fecha", "Formato YYYY-MM-DD.")
+            if not str(c.get("concepto", "")).strip():
+                err(f"cargos[{i}].concepto", "Obligatorio: concepto de la operación como sale en el banco.")
 
     relato = (exp.get("relato") or {}).get("texto", "")
     if len(str(relato).strip()) < 30:

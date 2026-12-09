@@ -28,6 +28,10 @@ Otros tipos de respuesta (vistos en robo con fuerza):
 - Relación de daños (`dannosSidenpol`, en daños): no lleva `texto`; el CLI escribe la lista igual que la
   web a partir de `dannos` del expediente ([{objeto, tipo_danno, ubicacion, valoracion_eur}]).
 
+- Cargos bancarios (`bank: true`, en estafa): no lleva `texto`; la web pone una frase fija y la lista sale de
+  `cargos` del expediente (sección oculta `resumen-cargos`, que el CLI rellena solo). Número de tarjeta o IBAN
+  (`type` con máscara, p. ej. "0000-0000-0000-0000"): `texto` con el número; se guarda sin guiones ni espacios.
+
 Algunas respuestas escriben en la diligencia (`updateDiligencia`, p. ej. si la documentación del
 vehículo estaba dentro → `vehiculo.documentos = "V"`); salen en `actualizaciones` y `preparar` las aplica.
 
@@ -153,12 +157,50 @@ def _dannos_records(dannos: list[dict]) -> list[dict]:
              "id": secrets.token_hex(6)} for d in dannos]
 
 
+FRASE_CARGOS = "-- Se relacionan los cargos bancarios no autorizados en el resumen final del atestado."
+
+
+def _importe(v: Any) -> str:
+    """`importeFormatted` de la web: 49,90 · 50 · 1.234,50 (solo un punto de miles)."""
+    n = float(v)
+    ent, dec = f"{n:.2f}".split(".")
+    out = ent if dec == "00" else f"{ent},{dec}"
+    if len(ent) > 3:
+        out = ent[:-3] + "." + ent[-3:] + ("" if dec == "00" else f",{dec}")
+    return out
+
+
+def cargos_html(cargos: list[dict]) -> str:
+    """`cargosToString` de la web para cargos sin numeración (los del cuestionario de estafa)."""
+    out = '<article id="cargos-bancarios" class="cargos-bancarios"><ul class="hover-modal">'
+    total = 0.0
+    for c in cargos:
+        li = f"<li>En fecha:  <strong>{c['fecha']}</strong>"
+        li += f", un importe de <strong>{_importe(c['importe'])}</strong>"
+        li += "<strong> euros (EUR)</strong>"
+        if c.get("conceptoOperacion"):
+            li += f', concepto de la operación <strong>"{c["conceptoOperacion"]}"</strong>'
+        if c.get("comercio"):
+            li += f", comercio de la operación o cajero {_primera_mayus(c['comercio'])}"
+        if c.get("pais"):
+            li += f",  ({_primera_mayus(c['pais'])})"
+        if c.get("localidad"):
+            li += f", en la localidad de {_primera_mayus(c['localidad'])}"
+        li += "." if c.get("charged", "").endswith("true") else \
+            ", significando que, este cargo, en el momento de presentar la denuncia, aún no se ha hecho efectivo."
+        out += li + "</li>"
+        total += int(c["importe"]) if isinstance(c["importe"], str) else c["importe"]
+    out += ('</ul><div id="cargos-bancarios-valor-total">-- El <strong>IMPORTE TOTAL</strong> de los cargos no '
+            f"autorizados asciende a <u>{_importe(total)} euros (EUR)</u></div></article>")
+    return out
+
+
 def _es_campo(a: dict) -> bool:
     """Respuesta sin opción que elegir: la web muestra un campo para escribir."""
     return (not a.get("radio") and not str(a.get("text") or "").strip() and a.get("redaction") is None
             and not a.get("list") and not _es_fecha(a) and not _es_dia(a) and not a.get("objectSidenpol")
             and not a.get("calidadDenunciante") and not a.get("filiation") and not a.get("currencyValue")
-            and not a.get("genericModal") and not a.get("dannosSidenpol"))
+            and not a.get("genericModal") and not a.get("dannosSidenpol") and not a.get("bank"))
 
 
 def _fecha_texto(a: dict, valor: str, hecho: dict) -> tuple[str, dict | None, str | None]:
@@ -186,13 +228,14 @@ _FECHA = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):?(\d{2})?$")
 
 
 def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict | None = None,
-            dannos: list[dict] | None = None) -> dict:
+            dannos: list[dict] | None = None, cargos: list[dict] | None = None) -> dict:
     """Valida las respuestas y devuelve {secciones: [...], errores: [...], avisos: [...]}."""
     sections = _sections(tpl, lang)
     errores: list[dict] = []
     avisos: list[dict] = []
     por_seccion: dict[int, dict[str, Any]] = {}
     actualizaciones: list[dict] = []
+    tarjeta: dict[str, str] = {}
     now = int(time.time() * 1000)
 
     if not isinstance(respuestas, list):
@@ -254,6 +297,11 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
             text = dannos_html(dn)
             exchange = {"provider": "dannos-listado", "data": text, "dataPrimaryLang": text,
                         "dannosListado": {"records": _dannos_records(dn)}}
+        elif a.get("bank"):
+            if not cargos:
+                errores.append({"campo": "cargos", "mensaje": "Esta pregunta usa la lista de cargos: rellena `cargos` del "
+                                                              "expediente (fecha, importe_eur, concepto, comercio)."})
+            text = FRASE_CARGOS
         elif a.get("currencyValue"):
             text = _euros(texto_libre) if texto_libre else None
             if not text:
@@ -281,10 +329,16 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
             if not texto_libre:
                 errores.append({"campo": f"{campo}.texto",
                                 "mensaje": f"'{qnode.get('questions', '')}' se contesta escribiendo: falta `texto`."})
-            text = int(texto_libre) if texto_libre.isdigit() and str(a.get("type") or "") in NUMERICOS else texto_libre
+            tipo_a = str(a.get("type") or "")
+            if "0000" in tipo_a:  # máscara de tarjeta o IBAN
+                texto_libre = re.sub(r"[\s-]", "", texto_libre).upper()
+            text = int(texto_libre) if texto_libre.isdigit() and tipo_a in NUMERICOS else texto_libre
         else:
             text = a.get("value") or a.get("text") or ""
         for i in pos:
+            ub = answers[i].get("updateBankCard") or {}
+            if ub.get("property"):
+                tarjeta[ub["property"]] = ub.get("value") or (text if isinstance(text, str) else str(text))
             for u in answers[i].get("updateDiligencia") or []:
                 valor = u.get("value", "")
                 if valor == "" and a.get("list"):
@@ -334,6 +388,20 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
         st["isPartiallyAnswered"] = False
         del st["_picked"]
 
+    if cargos:
+        found = _find_section(sections, "resumen-cargos")
+        if found and found[0] not in por_seccion:
+            si, sec = found
+            q0 = (sec.get("questions") or [{}])[0]
+            html_c = cargos_html(cargos)
+            por_seccion[si] = {"sectionId": sec.get("id"), "sectionIndex": si, "sectionTitle": sec.get("title", ""),
+                               "id_logico": sec.get("id_logico"), "isFinished": True, "isPartiallyAnswered": False,
+                               "hints": [""], "review": [],
+                               "answers": [{"sectionIndex": si, "sectionId": sec.get("id"), "questionId": q0.get("id", "a"),
+                                            "indexArray": [0, 0], "levelTree": 0, "answerId": "a0", "text": html_c,
+                                            "textPrimaryLang": html_c, "isRadio": False, "requirementsSet": [],
+                                            "varsSet": [], "timestamp": now + len(respuestas)}]}
+
     obligatorias = [s.get("id_logico") for i, s in enumerate(sections)
                     if not s.get("isOptional") and not s.get("isHidden") and not s.get("requirementsToBeShown")
                     and i not in por_seccion]
@@ -346,7 +414,7 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
                        "mensaje": "Secciones condicionales sin contestar (la web solo las muestra según el tipo y "
                                   "respuestas anteriores); revisa si aplican.", "secciones": secciones_cond})
     return {"secciones": [por_seccion[k] for k in sorted(por_seccion)], "errores": errores, "avisos": avisos,
-            "actualizaciones": actualizaciones}
+            "actualizaciones": actualizaciones, "tarjeta_bancaria": tarjeta}
 
 
 def legales(textos: list[dict] | None) -> str:

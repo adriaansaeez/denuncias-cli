@@ -62,7 +62,7 @@ def resumen(exp: dict) -> dict[str, Any]:
         lineas.append(f"Vehículo: {v.get('marca', '')} {v.get('modelo', '')} {v.get('matricula', '')}".strip())
     for c in exp.get("cargos") or []:
         if c.get("importe_eur") is not None:
-            lineas.append(f"Cargo: {c.get('fecha', '')} {c.get('importe_eur')} € {c.get('concepto_o_comercio', '')}")
+            lineas.append(f"Cargo: {c.get('fecha', '')} {c.get('importe_eur')} € {c.get('concepto', '')} {c.get('comercio', '')}".strip())
     lineas.append("Relato: " + (exp.get("relato") or {}).get("texto", ""))
     lineas.append("Firma: " + FIRMA.get(exp.get("firma", ""), "?"))
     return {"tipo": tipo.id, "texto": "\n".join(lineas), "adjuntos": exp.get("adjuntos", [])}
@@ -168,10 +168,14 @@ def preparar(c: Client, exp: dict) -> dict:
     tid = template_id_for(c, tipo)
     tpl = unwrap(c.get(f"/a7t/templates/es/{tid}", auth=True, raw=True))
     resp = (exp.get("relato") or {}).get("respuestas_cuestionario") or []
-    cuest = relato.resolve(tpl, resp, hecho=exp.get("hecho") or {}, dannos=exp.get("dannos") if isinstance(exp.get("dannos"), list) else None)
+    cargos = diligencia.cargos_web(exp.get("cargos") or []) if tipo.id == "estafa-bancaria" else []
+    cuest = relato.resolve(tpl, resp, hecho=exp.get("hecho") or {},
+                           dannos=exp.get("dannos") if isinstance(exp.get("dannos"), list) else None, cargos=cargos)
     diligencia.aplicar(dil, cuest.get("actualizaciones") or [])
+    if tipo.id == "estafa-bancaria":
+        diligencia.aplicar_cargos(dil, cargos, cuest.get("tarjeta_bancaria") or {})
     return {"tipo": tipo.id, "template_id": tid, "diligencia": dil, "cuestionario": cuest,
-            "listo": not cuest["errores"], "_tpl": tpl}
+            "cargos_bancarios": cargos, "listo": not cuest["errores"], "_tpl": tpl}
 
 
 def _checks(exp: dict, confirmo: bool, experimental: bool) -> None:
@@ -222,7 +226,7 @@ def borrador(c: Client, exp: dict, *, confirmo: bool, experimental: bool, salida
             "calidadDenuncianteCompound": {"complaintText": "", "rightsText": ""}}
     reference = secrets.token_hex(16)
     payload = {"primaryLang": lang, "secondaryLang": lang, "diligencia": dil, "reference": reference, "files": [],
-               "complaintType": exp["tipo"], "cargosBancarios": [], "rights": None, "rightsOptionsEnabled": False}
+               "complaintType": exp["tipo"], "cargosBancarios": prep.get("cargos_bancarios") or [], "rights": None, "rightsOptionsEnabled": False}
     r = unwrap(c.post("/a7t/complaint-draft", payload, auth=True, raw=True,
                       headers={"x-async-draft": "true", **_hash_headers(c)}))
     jobs = (r or {}).get("jobs") or {}

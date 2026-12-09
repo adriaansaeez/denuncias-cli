@@ -438,3 +438,94 @@ def test_dannos_vehiculo_sigue_sin_calibrar():
     e["tipo"] = "dannos-vehiculo"
     with pytest.raises(NotCalibrated):
         diligencia.build(e, lookup)
+
+
+# --- estafa bancaria (visto en real 2026-12-09) ---------------------------------------------------
+
+TPL_ESTAFA = {"es": {"header": {"id": "63d6", "id_logic": "estafa-bancaria"}, "questionsTemplate": [
+    {"id": "s1", "id_logico": "datos-bancarios-estafa", "requirementsToBeShown": [], "questions": [
+        {"id": "a", "questions": "Entidad", "answers": [
+            {"id": "a0", "text": "", "type": "text-uppercase", "list": "entidades-bancarias", "radio": False,
+             "questions": [], "updateBankCard": {"property": "bank"}}]},
+        {"id": "b", "questions": "¿Dónde?", "answers": [
+            {"id": "b1", "text": "tarjeta", "radio": True, "updateBankCard": {"property": "chargeType", "value": "tarjeta"},
+             "questions": [
+                 {"id": "b1b", "questions": "Número", "answers": [
+                     {"id": "b1b0", "text": "", "type": "0000-0000-0000-0000", "radio": False, "questions": [],
+                      "updateBankCard": {"property": "numeration"}}]},
+                 {"id": "b1d", "questions": "Describa los cargos", "answers": [
+                     {"id": "b1d0", "text": "", "bank": True, "radio": False, "questions": []}]}]}]}]},
+    {"id": "s5", "id_logico": "resumen-cargos", "isOptional": True, "isHidden": True, "requirementsToBeShown": [],
+     "questions": [{"id": "a", "questions": "Nueva pregunta principal", "answers": [{"id": "a0", "text": "x", "radio": True, "questions": []}]}]},
+]}}
+
+RESP_ESTAFA = [
+    {"seccion": "datos-bancarios-estafa", "pregunta": "a", "respuesta": "a0", "texto": "BBVA"},
+    {"seccion": "datos-bancarios-estafa", "pregunta": "b", "respuesta": "b1"},
+    {"seccion": "datos-bancarios-estafa", "pregunta": "b1b", "respuesta": "b1b0", "texto": "4111-1111-1111-1111"},
+    {"seccion": "datos-bancarios-estafa", "pregunta": "b1d", "respuesta": "b1d0"},
+]
+
+
+def exp_estafa():
+    e = exp_listo()
+    e["tipo"] = "estafa-bancaria"
+    e.pop("objetos", None)
+    e["hecho"] = dict(expediente.HECHO, lugar=dict(expediente.DIRECCION))
+    e["cargos"] = [dict(expediente.CARGO, fecha="2026-12-06", importe_eur=49.9, concepto="Compra de prueba",
+                        comercio="Tienda de Prueba")]
+    e["relato"]["respuestas_cuestionario"] = RESP_ESTAFA
+    return e
+
+
+def test_cargos_html_como_la_web():
+    cargos = diligencia.cargos_web(exp_estafa()["cargos"])
+    assert cargos[0] | {"id": "x"} == {"fecha": "06/12/2026", "importe": 49.9, "moneda": "12",
+                                       "conceptoOperacion": "Compra de prueba", "comercio": "Tienda de Prueba",
+                                       "pais": "ESPAÑA", "localidad": "",
+                                       "charged": "assistext.modal.cargo_bancario.charged.true", "id": "x"}
+    h = relato.cargos_html(cargos)
+    assert h.startswith('<article id="cargos-bancarios" class="cargos-bancarios"><ul class="hover-modal"><li>En fecha:  '
+                        '<strong>06/12/2026</strong>, un importe de <strong>49,90</strong><strong> euros (EUR)</strong>')
+    assert "asciende a <u>49,90 euros (EUR)</u></div></article>" in h
+    assert relato._importe(1234.5) == "1.234,50" and relato._importe(50) == "50"
+
+
+def test_estafa_cuestionario_tarjeta_y_resumen():
+    cargos = diligencia.cargos_web(exp_estafa()["cargos"])
+    r = relato.resolve(TPL_ESTAFA, RESP_ESTAFA, cargos=cargos)
+    assert r["errores"] == []
+    assert r["tarjeta_bancaria"] == {"bank": "BBVA", "chargeType": "tarjeta", "numeration": "4111111111111111"}
+    textos = [a["text"] for a in r["secciones"][0]["answers"]]
+    assert textos[2] == "4111111111111111" and textos[3] == relato.FRASE_CARGOS
+    assert r["secciones"][1]["id_logico"] == "resumen-cargos"
+    assert r["secciones"][1]["answers"][0]["text"].startswith('<article id="cargos-bancarios"')
+    assert any(e["campo"] == "cargos" for e in relato.resolve(TPL_ESTAFA, RESP_ESTAFA)["errores"])
+
+
+def test_diligencia_estafa_shape():
+    e = exp_estafa()
+    e["denunciante"]["domicilio"].update(provincia="Madrid", municipio="Madrid", tipo_via="calle", nombre_via="Mayor")
+    d = diligencia.build(e, lookup)
+    assert d["tipoDiligencia"] == "T0" and d["asunto"] == "Cargos bancarios no autorizados"
+    esp = d["comparecenciaEspecificaFraudeInformatico"]
+    assert list(esp) == ["denunciante", "hecho", "objetos", "autores", "internet"]
+    h = esp["hecho"]
+    assert h["naturalezaLugar"] == "599" and h["direccion"]["provincia"] == "28" and h["direccion"]["nombreVia"] == "MAYOR"
+    assert h["fechaHoraInicio"].startswith("2026-12-06T00:01") and h["horaFin"] == "00:01"
+    assert not any(k.startswith("has") for k in d)
+    cargos = diligencia.cargos_web(e["cargos"])
+    diligencia.aplicar_cargos(d, cargos, {"bank": "BBVA", "chargeType": "tarjeta", "numeration": "4111111111111111"})
+    c = esp["internet"]["cargosNoAutorizados"][0]
+    assert c == {"id": cargos[0]["id"], "tipoOrigen": "tarjeta", "entidadBancaria": "BBVA",
+                 "numeroOrigenPago": "4111111111111111", "cuentaAsociada": "", "fechaCargo": "06/12/2026",
+                 "comercioCargo": "Tienda de Prueba", "conceptoCargo": "Compra de prueba", "importeCargos": 49.9}
+
+
+def test_estafa_validacion():
+    e = exp_estafa()
+    errs = [x["campo"] for x in expediente.validate(e)["errores"]]
+    assert not any(c.startswith(("hecho.lugar", "hecho.fecha", "cargos")) for c in errs), errs
+    e["cargos"] = [dict(expediente.CARGO, importe_eur=10)]
+    errs = [x["campo"] for x in expediente.validate(e)["errores"]]
+    assert "cargos[0].fecha" in errs and "cargos[0].concepto" in errs
