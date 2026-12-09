@@ -26,22 +26,32 @@ Todo lo que imprime en stdout es JSON.
    ```
    Si la persona ya lo tiene claro, `denuncias tipos` lista todos los tipos (`disponible: false` = no se puede ahora).
 2. **Lee qué hace falta:** `denuncias tipo <id>` → `info.que_necesita`, `info.advertencias`. Pídele esos datos.
-3. **Rellena el expediente:** `denuncias plantilla <id> > exp.json`. Formatos: fechas `YYYY-MM-DD`, horas
+3. **Rellena el expediente:** si es la primera vez, pide los datos personales y guárdalos con
+   `denuncias perfil guardar yo.json` (bloque `denunciante`); las siguientes veces `denuncias perfil mostrar` y
+   confirma con la persona que siguen bien. `denuncias plantilla <id> > exp.json` ya los copia. Formatos: fechas `YYYY-MM-DD`, horas
    `HH:MM`, sexo `m`/`f`, `documento_tipo` según `denuncias opciones documentos-expedidos` (D=DNI, R=NIE, P=pasaporte…),
    importes en euros como número.
 4. **Valida** hasta que salga `"valido": true`: `denuncias validar exp.json`. Cada error lleva `campo` y `mensaje`.
 5. **Sesión:** `denuncias auth status`. Si `autenticado` es false, pide a la persona que ejecute `denuncias auth login`
    (o ejecútalo tú si la persona está delante del ordenador) y espera. Si quedan menos de 15 minutos, usa `auth extend`.
-6. **Cuestionario del relato:** `denuncias cuestionario <id>` → `preguntas[]` (texto, opciones, obligatoria). Hazlas,
-   guarda las respuestas en `relato.respuestas_cuestionario` y escribe `relato.texto` en primera persona: qué pasó,
-   dónde, cuándo y cómo se dio cuenta.
+6. **Cuestionario del relato:** `denuncias cuestionario <id>` → plantilla en `raw.es.questionsTemplate`
+   (secciones → preguntas → respuestas con `id`). Haz cada pregunta y guarda, en orden, una lista en
+   `relato.respuestas_cuestionario`: `{"seccion": "<id_logico>", "pregunta": "<id>", "respuesta": "<id>"}`, más
+   `"texto"` en las respuestas de texto libre (`redaction`) o la clave elegida en las de lista (`list`). Escribe
+   también `relato.texto` en primera persona para el resumen. Usa códigos o nombres de las listas en provincia,
+   municipio, tipo de vía, `hecho.naturaleza_lugar` y `objetos[].categoria`. Comprueba todo con
+   `denuncias preparar exp.json` (solo lectura) hasta que salga `"listo": true` y sin errores.
 7. **Revisión:** `denuncias resumen exp.json` → enséñale `texto` tal cual. Si confirma, pon a `true` las
    `declaraciones` y ejecuta `denuncias validar exp.json --para-enviar`.
-8. **Presentar:** `denuncias enviar exp.json --confirmo`. En v0.1 sale con código 9 (envío no calibrado): dale el
-   resumen y ejecuta `denuncias abrir` para que la presente en la web.
-9. **Después:** con firma `comisaria`, la persona debe ratificar la denuncia en persona en una oficina de denuncias.
+8. **Borrador:** `denuncias enviar exp.json --confirmo --experimental` crea el borrador en la web y guarda su PDF
+   (`--salida`). Todavía NO registra la denuncia. Enseña el PDF a la persona. Usa `--experimental` solo si la
+   persona acepta que el envío por API aún no está validado en real; si no, `denuncias abrir` y que la presente en la web.
+9. **Cerrar o cancelar:** con un nuevo sí explícito, `denuncias comisarias <provincia>` → elige con la persona →
+   `denuncias cerrar --comisaria <codigo> --confirmo --experimental`. Esto la registra y **no se puede anular
+   online**. Si la persona no quiere seguir: `denuncias cancelar`.
+10. **Después:** debe ratificarla en persona en esa comisaría en 72 horas, con el resguardo y su documento.
 
 ## Manejo de errores
 
 Lee el código de salida y el JSON de stderr (`error`, `message`, `hint`): 3 → login; 4 → tipo desactivado (comisaría);
-6 → corrige los campos; 7 → espera y reintenta más tarde; 8 → falta la confirmación; 9 → presentación en la web.
+6 → corrige los campos; 7 → espera y reintenta más tarde; 8 → falta la confirmación; 9 → falta `--experimental` o el tipo aún no se puede enviar por API (presentación en la web).

@@ -26,13 +26,17 @@ denuncias --help
 denuncias triage                                   # 1. primera pregunta del triage oficial
 denuncias triage -r denunciar -r perdido           #    ... hasta llegar a un tipo (o a "no denunciable")
 denuncias tipo extravio                            # 2. qué es, advertencias y qué datos hacen falta
-denuncias plantilla extravio > exp.json            # 3. expediente vacío que el agente rellena
+denuncias perfil guardar yo.json                   #    (una sola vez) datos del denunciante para reutilizar
+denuncias plantilla extravio > exp.json            # 3. expediente, con el denunciante ya rellenado del perfil
 denuncias validar exp.json                         # 4. validación local (código 6 si hay errores)
 denuncias auth login                               # 5. la PERSONA inicia sesión (CAPTCHA + SMS + email)
 denuncias cuestionario extravio                    # 6. preguntas del relato, leídas en vivo de la web
 denuncias opciones documentos-expedidos            #    valores válidos de las listas de la web
+denuncias preparar exp.json                        #    lo que se enviaría, sin enviar nada
 denuncias resumen exp.json                         # 7. resumen para que la persona lo revise
-denuncias enviar exp.json --confirmo               # 8. solo con el sí explícito de la persona
+denuncias enviar exp.json --confirmo --experimental  # 8. borrador en la web + PDF (no registra aún)
+denuncias comisarias Madrid                        #    dónde ratificarla
+denuncias cerrar --comisaria COD --confirmo --experimental  # 9. registra la denuncia (o `denuncias cancelar`)
 ```
 
 La guía completa para agentes está en [AGENTS.md](AGENTS.md).
@@ -45,7 +49,8 @@ La guía completa para agentes está en [AGENTS.md](AGENTS.md).
 | `tipo ID` | no | Detalle e información previa oficial (definición, advertencias, consejos, qué necesita) |
 | `triage [-r OPCION ...]` | no | Árbol oficial de preguntas para dar con el tipo; detecta los casos no denunciables online |
 | `estado` | no | Tipos desactivados ahora y límites de adjuntos |
-| `plantilla ID` | no | Expediente JSON vacío para ese tipo |
+| `perfil guardar FICHERO` / `mostrar` / `borrar` | no | Datos del denunciante guardados en local (0600) para no repetirlos |
+| `plantilla ID [--sin-perfil]` | no | Expediente JSON para ese tipo, con el denunciante del perfil |
 | `validar FICHERO [--para-enviar]` | no | Validación local: obligatorios, DNI/NIE, fechas, mayoría de edad, adjuntos… |
 | `resumen FICHERO` | no | Texto legible para que la persona revise la denuncia |
 | `auth login [--clave]` | – | Abre un navegador en la web oficial. La persona completa el acceso y el CLI guarda la sesión |
@@ -54,7 +59,12 @@ La guía completa para agentes está en [AGENTS.md](AGENTS.md).
 | `cuestionario ID` | sí | Preguntas del relato de ese tipo (en vivo), más la plantilla original en `raw` |
 | `opciones LISTA [--params P]` | sí | Listas de valores de la web (`sexos`, `documentos-expedidos`, …) |
 | `api RUTA` | opcional | GET de solo lectura a `/api/v0`, para explorar |
-| `enviar FICHERO --confirmo` | sí | Presentación (ver *Estado*) |
+| `preparar FICHERO` | sí | Solo lectura: la `diligencia` y las respuestas del cuestionario que se enviarían |
+| `enviar FICHERO --confirmo --experimental` | sí | Genera el borrador en la web y descarga su PDF (no registra la denuncia) |
+| `comisarias PROVINCIA` | sí | Comisarías donde ratificar |
+| `cerrar --comisaria COD --confirmo --experimental` | sí | Registra la denuncia del borrador en curso. Irreversible |
+| `cancelar` | sí | Anula el borrador en curso |
+| `tramite` | no | ¿Hay un borrador en curso? |
 | `abrir` | no | Abre la Oficina Virtual en el navegador |
 
 ### Códigos de salida
@@ -69,7 +79,7 @@ La guía completa para agentes está en [AGENTS.md](AGENTS.md).
 | 6 | El expediente no es válido (el detalle va en stdout) |
 | 7 | Bloqueado: 403, 429 o mantenimiento |
 | 8 | Falta la confirmación de la persona (`--confirmo`) |
-| 9 | El envío automático aún no está calibrado |
+| 9 | Envío no validado en real (falta `--experimental`) o tipo cuya estructura aún no está comprobada |
 
 ## Inicio de sesión
 
@@ -78,15 +88,24 @@ por email** (o Cl@ve/DNIe). El CLI no intenta saltarse nada de eso. `denuncias a
 Chrome o Edge que ya tengas instalado (si no hay ninguno, descarga Chromium la primera vez), la persona completa el acceso y el CLI guarda el token en `~/.config/denuncias-cli/session.json`
 (permisos 0600). La sesión dura como mucho 2 horas y la denuncia tiene que terminarse dentro de ella.
 
-## Estado (v0.1)
+## Estado (v0.2)
 
-- ✅ Catálogo completo, triage oficial, información previa, expediente y validación.
+- ✅ Catálogo completo, triage oficial, información previa, expediente, validación y perfil del denunciante.
 - ✅ Sesión, cuestionario en vivo y listas de opciones.
-- ⏳ **Envío automático.** Los endpoints están identificados (`/a7t/compositor`, `/a7t/complaint-draft`,
-  `/a7t/complaint-receipt`; ver [docs/reconocimiento-ovd.md](docs/reconocimiento-ovd.md)), pero sus cargas
-  exactas solo se pueden ver presentando una denuncia real. Hasta calibrarlas, `enviar --confirmo` devuelve
-  el resumen y sale con código 9, para que la persona la presente en la web con `denuncias abrir`. No se
-  envían a la Policía peticiones con cargas adivinadas.
+- ✅ Estructura de `diligencia` comprobada en la web real (con datos de prueba) para **extravío, hurto y
+  recuperación de efectos**; códigos de país, provincia, municipio, vía, tipo de lugar y objetos resueltos en vivo.
+- 🧪 **Envío por la vía de comisaría (experimental).** `enviar` → `cerrar` reproduce las llamadas de la web
+  (`generate-text`, `complaint-draft`, `job-status`, `download-pdf`, `complaint-receipt`, `cancel-complaint`),
+  pero hechas por el CLI aún **no se han validado contra la web real**. Por eso exigen `--experimental` además
+  de `--confirmo`. Sin él salen con código 9 y la persona puede presentarla en la web con `denuncias abrir`.
+- ⏳ Robo con fuerza, daños, vehículos, estafa bancaria y permiso de menores: salen con código 9 hasta comprobar
+  su estructura en real.
+- ❌ Firma con Cl@ve o DNIe: fuera de alcance.
+
+Cosas de la web que conviene saber:
+- Al contestar la **última pregunta** del cuestionario la web genera el borrador sola, sin botón de confirmar.
+- Cada denuncia tiene un número limitado de borradores; la web avisa cuando quedan 3.
+- Una denuncia sin ratificar en comisaría en **72 horas** se elimina. Una vez cerrada, no se puede anular online.
 
 ## Desarrollo
 

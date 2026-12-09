@@ -138,3 +138,112 @@ El triage oficial (árbol de preguntas: ¿perdido/sustraído/dañado/cargos/recu
 - Página `complaint/info` (por tipo): definición, ejemplo, advertencias, consejos, "qué necesita" y reglas. **Una sola sesión, máximo 2 horas, no se puede guardar.**
 - Formulario `fill/complainant`: progresivo. Pide primero documento (tipo + número), nombre, primer y segundo apellido y sexo. Al elegir el documento aparecen más campos.
 - Durante el triage, el botón de continuar solo aparece con un viewport ancho (≥1280px). En móvil o con el panel estrecho queda oculto.
+
+## 7. Cierre por la vía de comisaría (bundle JS, 2026-12-09)
+
+Mismo build que el día 8 (`main-VQ4UYJMD.js`).
+
+### Estado de la denuncia en el cliente
+- Todo el estado vive en `sessionStorage` (`browserStorageService`). Claves: `complaint` (id_logic), `headerComplaintId`, `specificDiligenciaAttributeName` (p. ej. `comparecenciaEspecificaExtravioOSubstraccion`), `diligencia` (objeto grande con la denuncia), `legalsText`, `calidadDenuncianteCompound`, `reference`, `rights`, `rightsOptionEnabled`, `isAllowed`, `isDemarcacionAuto`, `hashSignature`, `hashTransaction`, `cargosBancarios`, `filiaciones`, `valoraciones`…
+- `reference` = hex aleatorio generado en el cliente (`utilsService.randHex()`).
+- `diligencia` = {`fechaHoraDiligencia`, `plantilla`, `textoLibre`, `textoLibreTranslated`, `numAtestado`, `numDiligencia`, `tipoDiligencia`, `asunto`, `asuntoSecondaryLang`, …, `<specificDiligenciaAttributeName>`: {denunciante, hecho, objetos|vehiculo|dannos|internet, autores…}}. Lo rellena el cliente sección a sección (`complaintService.save(formName, valores)`); `numAtestado`/`numDiligencia`/`plantilla` vienen del servidor.
+- `POST /a7t/compositor/{lang}/{calidad}-{persona}` (p. ej. `denunciante-fisica`) compone los formularios dinámicos de datos personales. Calidades: denunciante, propietario, rep-menor-edad, abogado, administrador-finca, figura-colegiada, mandatario-verbal, arrendatario, inquilino, presidente-comunidad, seguridad-privada, conductor-vehiculo, conductor-vehiculo-alquiler, propietario-empresa-alquiler.
+
+### Borrador: `POST /a7t/complaint-draft`
+Cabeceras: `x-async-draft: true`, `x-hash-signature`, `x-hash-transaction` (las dos últimas salen de cabeceras de respuestas anteriores; pueden ir vacías).
+```json
+{
+  "primaryLang":   {"header": "...", "footer": "...", "calidadDenuncianteCompound": {...}},
+  "secondaryLang": {"header": "...", "footer": "...", "calidadDenuncianteCompound": {...}},
+  "diligencia": {...}, "reference": "<hex>", "files": [...], "complaintType": "...",
+  "cargosBancarios": [...], "rights": ..., "rightsOptionsEnabled": ...
+}
+```
+Responde con `verificationsJobId` y `pdfJobId`. Por socket.io llegan `verifications-ready` (`isAllowed`, `isDemarcacionAuto`) y `pdf-ready` (`pdfToken`, `reference`, `rights`). Después se descarga con `GET /a7t/download-pdf/{pdfToken}`.
+**El borrador se procesa en el servidor ligado a la sesión (teléfono y email verificados) y lanza verificaciones sobre los datos de la persona.**
+
+### Cierre "firma en comisaría": `POST /a7t/complaint-receipt`
+Cabeceras: `x-async-receipt: true`, `x-hash-signature`, `x-hash-transaction`.
+```json
+{
+  "primaryLang": {...}, "secondaryLang": {...},
+  "reference": "<hex>", "diligencia": {...}, "files": [...],
+  "rights": ..., "rightsOptionsEnabled": ...,
+  "email": "<email verificado>", "complaintType": "receipt"
+}
+```
+(`complaintType: "receiptRevision"` cuando va a revisión.) Responde `{jobId}`. Fases por socket: generación de PDFs → **subida a SIDENPOL** (sistema policial) → envío de email. `pdf-ready` trae `pdfToken` y `reference` = número de atestado.
+Si la denuncia se reenvió: `{numAtestado, plantilla}`.
+
+### Cancelación: `POST /a7t/cancel-complaint`
+```json
+{"diligencia": {"plantilla": "...", "numAtestado": "...", "numDiligencia": "..."}}
+```
+La web la llama al pulsar "cancelar" en la pantalla de firma (`navigateToCancelled`), es decir, antes del cierre. No hay ningún flujo que cancele una denuncia ya registrada en SIDENPOL: el usuario no puede anularla online.
+
+## 8. Flujo real con sesión (2026-12-09), datos del denunciante
+
+Pasos de `fill/complainant`: (1) identificación: tipo y número de documento, nombre, apellidos, sexo; (2) nacionalidad, fecha y país de nacimiento (si es España, también provincia y municipio) y nombre de los padres; (3) domicilio y contacto. Después viene `fill/confirm-identity`, una pantalla de revisión: **"Una vez confirmados, sus datos serán cotejados con los registros oficiales y no podrán modificarse"**.
+
+Listas que carga la web: `documentos-expedidos`, `sexos`, `nacionalidad`, `paises`, `provincias`, `municipios-por-provincia&params=<cod provincia>`, `vias`, `documentos`. Además, `GET /countries`, `/countries/ES` y `POST /countries/validate/ES` (teléfono).
+Hasta la confirmación **no hay llamadas a `compositor`**: la validación se hace en el cliente.
+
+`sessionStorage.diligencia` tras rellenar el denunciante (estructura, sin valores):
+```json
+{
+  "asunto": "str", "asuntoSecondaryLang": "str", "tipoDiligencia": "C8", "idLogic": "extravio",
+  "comparecenciaEspecificaExtravioOSubstraccion": {
+    "denunciante": {
+      "nacionalidad": "109", "nombre": "", "apellido1": "", "apellido2": "", "apellidos": "",
+      "sexo": "<1 letra>", "fechaNacimiento": "str", "paisNacimiento": "109", "provinciaNacimiento": "<cod INE>",
+      "municipioNacimiento": "<cod municipio>", "nombrePadres": "", "domicilio": "CALLE NOMBRE, NUM, PISO",
+      "paisDomicilio": "109", "provinciaDomicilio": "<cod INE>", "municipioDomicilio": "<cod municipio>",
+      "tipoViaDomicilio": "CA", "nombreViaDomicilio": "", "numeroDomicilio": "<num>", "escaleraPisoDomicilio": "<piso>",
+      "email": "", "telefono": "+34...", "telefono1": "",
+      "documento": {"tipoDocumento": "D", "numeroDocumento": ""},
+      "sujetoPasivo": "1", "enCalidadDe": "2"
+    },
+    "hecho": {"direccion": {}},
+    "objetos": {"valorObjetoUnsigned": "", "armas": [], "drogas": [], "artes": [], "docExps": [], "joyas": [], "objNums": [], "otros": []},
+    "autores": []
+  }
+}
+```
+- Los países y nacionalidades van con código numérico (España = `109`). Las provincias, con código INE de 2 dígitos (`03`). Los municipios, con el código de la lista `municipios-por-provincia`. Los tipos de vía, con un código (`CA` = calle). `domicilio` es el texto compuesto "TIPOVIA NOMBRE, NUM, PISO".
+- `legalsText` y `calidadDenuncianteCompound` siguen vacíos en este punto: se rellenan más adelante.
+
+## 9. Cuándo y dónde, cuestionario y borrador (2026-12-09, datos de prueba)
+
+### `fill/when-where-event`
+Solo cliente (sin POST). Listas: `grupo-naturaleza-lugar`, `naturaleza-lugar`, `provincias`, `municipios-por-provincia`, `vias`. Resultado en `diligencia.<especifica>.hecho`:
+```json
+{"paisComision": "109", "lugarPercatado": false, "naturalezaLugar": "201",
+ "direccion": {"provincia": "03", "municipio": "<cod>", "tipoVia": "CA", "nombreVia": "MAYOR", "numero": "1", "escaleraPiso": "", "restoDireccion": ""},
+ "fechaHoraInicio": "2026-12-08T10:00:00.000+02:00", "horaInicio": "10:00", "fechaHoraFin": "", "horaFin": ""}
+```
+(La web mete `+02:00` aunque sea diciembre; el CLI debe copiar ese formato ISO con milisegundos.)
+
+### `fill/description-event` (motor Assistext)
+- Plantilla del tipo (`GET /a7t/templates/es/{id}`) = `questionsTemplate[]` (secciones con `id`, `id_logico`, `requirementsToBeShown`, `questions[]`). Cada respuesta puede llevar `value` (fragmento del relato), `hint`, `beforeText` + `redaction` (texto libre con `maxLength`, `placeholder`, `firstUpperCase`, `notDotEnd`), `list` (desplegable de opciones), `calidadDenunciante {calidad, persona}`, `objectSidenpol {type: docExps|bankCard|..., data}`, `clearModalData`, `updateDiligencia`.
+- Las respuestas se guardan en `sessionStorage.assistext_answers_backup` (v2.1.0): por sección, `answers[] {questionId, answerId, indexArray, levelTree, text (= value si existe), isRadio, requirementsSet, varsSet}`, `hints[]` y `review[] {question, answer}`.
+- Extravío: calidad del denunciante → circunstancias → documentos de identidad / tarjetas de pago / móviles → otros objetos → adjuntos (No / Sí pero no ahora / Sí) → seguro (Lo desconoce / No / Sí).
+- Modal de documentos (`docExps`): tipoDocumento (DNI, NIE, permiso de conducción español, tarjeta de marino mercante, carta nacional de identidad, pasaporte español, otro), numeroDocumento, nombre, apellido1, apellido2?, fechaNacimiento, duplicado.
+- Modal de objetos (`otros`), listas `otros-objetos` y `colores`. Ejemplo guardado:
+```json
+{"codigoObjeto": "1022", "cantidad": "1", "marca": "Prueba", "modelo": "", "color": "", "ubicacion": "",
+ "aportaValoracion": "NO", "descripcion": "CARTERA, de la marca Prueba, cuyo valor económico no puede determinar en este momento",
+ "idTempData": "<hex>", "_modalMetadata": {"objectType": "ovdTable", "sourceSectionId": "...", "sourceQuestionId": "a1a", "sourceAnswerId": "a1a0", "sourceSectionIndex": 3, "createdAt": 0}}
+```
+
+### ¡Contestar la última pregunta genera el borrador!
+No hay botón de confirmación. Al contestar la última pregunta, la web hace en cadena:
+1. `POST /a7t/templates/generate-text` ×6: devuelve los textos legales **firmados por el servidor** (`<!-- SIGNATURE: 1:<sha256> | DATE: ... -->`): `headText` (denuncia-falsa), `finalText` (denuncia-resguardo, archivo-72h, proteccion-datos, recuperacion-efectos…), `dynamicText`; para `es` y `userLang`.
+2. `POST /a7t/complaint-draft` → **202** `{"status":"queued","jobs":{"verifications":{"jobId":"678","pollUrl":"/job-status/678"},"pdf":{"jobId":"679","pollUrl":"/job-status/679"}}}`. Se puede seguir por `GET /job-status/{id}` sin socket.
+3. `GET /a7t/download-pdf/{pdfToken}` y navegación a `/complaint/draft` (visor PDF con "Volver al cuestionario" y "Siguiente" → firma).
+
+### Salir del borrador y anular (comprobado en real, 2026-12-09)
+- En `/complaint/draft`: casilla "He leído y entendido las advertencias legales" → Siguiente → diálogo "¿Desea continuar?" → `router.navigate(SIGNATURE)`. **Sin llamadas al servidor.**
+- `/complaint/signature`: opción "Firma en dependencias policiales" (botón "Seleccionar comisaría" → `/complaint/offices`) u opción "Finalmente no deseo presentar la denuncia" → botón "Anular denuncia" → `POST /a7t/cancel-complaint` `{diligencia:{plantilla, numAtestado, numDiligencia}}` → `{"ok":true}` y página `/cancelled` ("Proceso de denuncia anulado… eliminados, sin posibilidad de recuperación").
+- Texto de la web: si no se ratifica en comisaría en **72 horas** desde la tramitación telemática, el sistema la elimina automáticamente; sin firma presencial no tiene validez.
+- Mapa tipo → atributo específico de `diligencia` (bundle): extravio, recuperacion-efectos, hurto → `comparecenciaEspecificaExtravioOSubstraccion`; robo-con-fuerza-* → `comparecenciaEspecificaSubstraccion`; dannos-* → `comparecenciaEspecificaDannos`; vehículos → `comparecenciaEspecificaVehiculo`; estafa-bancaria → `comparecenciaEspecificaFraudeInformatico`; permiso-menores → `autorizacionMenor`.
+- `generate-text` cuerpo: `{headerTemplate, activeSection, idActiveSection, answersPicked, globalVars, externalData, language}`; devuelve `generateTextsByLang`. Cabecera/pie = textos ordenados por `rank`, unidos con `</br> `. El relato es HTML `<header class="wig-header">…</header><section class="wig-section" …>…</section><footer class="wig-footer">…</footer>`.

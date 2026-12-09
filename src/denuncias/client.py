@@ -23,6 +23,7 @@ class Client:
         self._http = httpx.Client(base_url=base_url, headers=headers, timeout=TIMEOUT, transport=transport,
                                   follow_redirects=False)
         self.retries: list[dict] = []
+        self.last_headers: dict[str, str] = {}
 
     def close(self) -> None:
         self._http.close()
@@ -41,13 +42,13 @@ class Client:
         return {"Authorization": f"Bearer {self.session.access}"}
 
     def request(self, method: str, path: str, *, auth: bool = False, json: Any = None,
-                params: dict | None = None, raw: bool = False) -> Any:
+                params: dict | None = None, raw: bool = False, headers: dict | None = None) -> Any:
         tries = 0
         errors: list[str] = []
         while True:
             tries += 1
             try:
-                r = self._http.request(method, path, json=json, params=params, headers=self._headers(auth))
+                r = self._http.request(method, path, json=json, params=params, headers={**self._headers(auth), **(headers or {})})
             except httpx.TransportError as e:
                 errors.append(f"conexión ({type(e).__name__})")
                 if tries < 3 and method == "GET":
@@ -62,6 +63,7 @@ class Client:
             if tries > 1:
                 self.retries.append({"request": f"{method} {path}", "tries": tries, "errors": errors,
                                      "recovered": r.status_code < 400})
+            self.last_headers = {k.lower(): v for k, v in r.headers.items()}
             return self._handle(r, raw)
 
     def _handle(self, r: httpx.Response, raw: bool) -> Any:

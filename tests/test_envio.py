@@ -1,0 +1,217 @@
+import base64
+import json
+import os
+import stat
+
+import httpx
+import pytest
+from typer.testing import CliRunner
+
+from denuncias import diligencia, perfil, relato, session as sess, submit
+from denuncias.cli import app
+from denuncias.client import Client
+from denuncias.errors import NotCalibrated, ValidationFailed
+from tests.test_expediente import filled
+
+runner = CliRunner()
+
+LISTAS = {
+    ("provincias", None): [{"clave": "28", "valor": "MADRID"}, {"clave": "03", "valor": "ALICANTE"}],
+    ("municipios-por-provincia", "28"): [{"clave": "796", "valor": "MADRID"}, {"clave": "001", "valor": "ACEBEDA (LA)"}],
+    ("vias", None): [{"clave": "CA", "valor": "CALLE"}, {"clave": "AV", "valor": "AVENIDA"}],
+    ("naturaleza-lugar", None): [{"clave": "201", "valor": "VÍA PÚBLICA URBANA"}],
+    ("otros-objetos", None): [{"clave": "1022", "valor": "CARTERA"}, {"clave": "1030", "valor": "BOLSO"}],
+    ("colores", None): [{"clave": "NE", "valor": "NEGRO"}],
+}
+
+TPL = {"es": {"header": {"id": "tpl1", "id_logic": "extravio"}, "questionsTemplate": [
+    {"id": "s1", "id_logico": "calidad-denunciante-extravio", "requirementsToBeShown": [], "questions": [
+        {"id": "a", "questions": "Actúa como", "answers": [
+            {"id": "a0", "text": "titular o propietario/a", "hint": "en calidad de propietario/a", "radio": True, "questions": []}]}]},
+    {"id": "s2", "id_logico": "datos-hecho-extravio", "requirementsToBeShown": [], "questions": [
+        {"id": "a", "questions": "¿Conoce las circunstancias?", "answers": [
+            {"id": "a0", "text": "No puede precisarlo", "radio": True, "questions": []},
+            {"id": "a1", "text": "Sí", "radio": True, "questions": [
+                {"id": "a1a", "questions": "Describa", "answers": [
+                    {"id": "a1a0", "beforeText": "literalmente: ", "redaction": {"maxLength": "s"}, "questions": []}]}]}]}]},
+    {"id": "s3", "id_logico": "objetos-interes-policial", "requirementsToBeShown": [{"id": "seccion-objetos", "value": "true"}],
+     "questions": []},
+]}}
+
+RESPUESTAS = [
+    {"seccion": "calidad-denunciante-extravio", "pregunta": "a", "respuesta": "a0"},
+    {"seccion": "datos-hecho-extravio", "pregunta": "a", "respuesta": "a1"},
+    {"seccion": "datos-hecho-extravio", "pregunta": "a1a", "respuesta": "a1a0", "texto": "Se me cayó al bajar del bus"},
+]
+
+
+def lookup(lista, params):
+    return LISTAS.get((lista, params), [])
+
+
+def exp_listo():
+    e = filled()
+    e["denunciante"]["domicilio"].update(provincia="Madrid", municipio="Madrid", tipo_via="calle", nombre_via="Mayor", numero="1")
+    e["hecho"]["lugar"].update(tipo_via="CA", nombre_via="Sol")
+    e["hecho"]["naturaleza_lugar"] = "vía pública urbana"
+    e["relato"]["respuestas_cuestionario"] = RESPUESTAS
+    for k in e["declaraciones"]:
+        e["declaraciones"][k] = True
+    return e
+
+
+# --- perfil -------------------------------------------------------------------------------------
+
+def test_perfil_save_apply_and_permissions():
+    d = filled()["denunciante"]
+    r = perfil.save({"denunciante": d, "otra_cosa": 1})
+    assert r["guardado"]
+    mode = stat.S_IMODE(os.stat(perfil.perfil_path()).st_mode)
+    assert mode == 0o600
+    e = filled()
+    e["denunciante"]["nombre"] = ""
+    e["denunciante"]["email"] = "otra@example.com"
+    e, copiados = perfil.apply(e)
+    assert e["denunciante"]["nombre"] == "Ana"            # vacío → del perfil
+    assert e["denunciante"]["email"] == "otra@example.com"  # relleno → se respeta
+    assert "nombre" in copiados
+
+
+def test_perfil_rejects_invalid():
+    d = filled()["denunciante"] | {"documento": "12345678A"}
+    with pytest.raises(ValidationFailed):
+        perfil.save(d)
+    assert perfil.load() is None
+
+
+def test_plantilla_uses_perfil():
+    perfil.save(filled()["denunciante"])
+    r = runner.invoke(app, ["plantilla", "hurto"])
+    assert json.loads(r.stdout)["denunciante"]["nombre"] == "Ana"
+    r = runner.invoke(app, ["plantilla", "hurto", "--sin-perfil"])
+    assert json.loads(r.stdout)["denunciante"]["nombre"] == ""
+    r = runner.invoke(app, ["perfil", "borrar"])
+    assert json.loads(r.stdout) == {"borrado": True}
+
+
+# --- diligencia ---------------------------------------------------------------------------------
+
+def test_diligencia_extravio_shape():
+    d = diligencia.build(exp_listo(), lookup)
+    assert d["tipoDiligencia"] == "C8" and d["idLogic"] == "extravio"
+    esp = d["comparecenciaEspecificaExtravioOSubstraccion"]
+    den = esp["denunciante"]
+    assert den["nacionalidad"] == "109" and den["provinciaDomicilio"] == "28" and den["municipioDomicilio"] == "796"
+    assert den["tipoViaDomicilio"] == "CA" and den["domicilio"] == "CALLE MAYOR, 1"
+    assert den["fechaNacimiento"] == "01/01/1990" and den["documento"] == {"tipoDocumento": "D", "numeroDocumento": "12345678Z"}
+    h = esp["hecho"]
+    assert h["fechaHoraInicio"] == "2026-12-07T10:00:00.000+02:00" and h["naturalezaLugar"] == "201"
+    assert h["direccion"]["municipio"] == "796"
+    o = esp["objetos"]["otros"][0]
+    assert o["codigoObjeto"] == "1022" and o["aportaValoracion"] == "SI" and esp["objetos"]["valorObjetoUnsigned"] == "40"
+
+
+def test_diligencia_unknown_code_lists_candidates():
+    e = exp_listo()
+    e["hecho"]["lugar"]["municipio"] = "Gotham"
+    with pytest.raises(ValidationFailed) as ei:
+        diligencia.build(e, lookup)
+    errs = ei.value.details["errores"]
+    assert errs[0]["campo"] == "hecho.lugar.municipio" and "opciones municipios-por-provincia" in errs[0]["sugerencia"]
+
+
+def test_diligencia_other_families_not_calibrated():
+    with pytest.raises(NotCalibrated):
+        diligencia.build(filled("robo-de-vehiculo"), lookup)
+
+
+# --- relato -------------------------------------------------------------------------------------
+
+def test_relato_resolve_ok():
+    r = relato.resolve(TPL, RESPUESTAS)
+    assert r["errores"] == []
+    s2 = r["secciones"][1]
+    assert s2["answers"][1]["text"] == "literalmente: Se me cayó al bajar del bus"
+    assert s2["answers"][1]["indexArray"] == [0, 1, 0, 0] and s2["answers"][1]["levelTree"] == 2
+    assert any("condicionales" in a["mensaje"] for a in r["avisos"])
+
+
+def test_relato_resolve_errors():
+    r = relato.resolve(TPL, [{"seccion": "datos-hecho-extravio", "pregunta": "a", "respuesta": "a1"},
+                             {"seccion": "nope", "pregunta": "a", "respuesta": "a0"}])
+    msgs = " ".join(e["mensaje"] for e in r["errores"])
+    assert "nope" in msgs and "a1a" in msgs and "calidad-denunciante-extravio" in msgs
+
+
+def test_legales_order_and_dedup():
+    t = [{"_id": "x", "rank": 2, "text": "B"}, {"_id": "y", "rank": 0, "text": "A"}, {"_id": "x", "rank": 2, "text": "B"}]
+    assert relato.legales(t) == "A</br> B"
+
+
+# --- flujo completo contra un servidor simulado -------------------------------------------------
+
+def fake_server(calls):
+    pdf = base64.b64encode(b"%PDF-1.4 prueba").decode()
+
+    def h(req: httpx.Request):
+        path = req.url.path.removeprefix("/api/v0")
+        calls.append((req.method, path, json.loads(req.content) if req.content else None, dict(req.headers)))
+        if path == "/a7t/options":
+            k = (req.url.params["listName"], req.url.params.get("params"))
+            return httpx.Response(200, json={"ok": True, "data": [{"key": o["clave"], "value": o["valor"]} for o in LISTAS.get(k, [])]})
+        if path == "/a7t/templates/es":
+            return httpx.Response(200, json={"allTitles": [{"id": "tpl1", "id_logic": "extravio", "available": True}]})
+        if path == "/a7t/templates/es/tpl1":
+            return httpx.Response(200, json=TPL)
+        if path == "/a7t/templates/generate-text":
+            return httpx.Response(200, json={"ok": True, "generateTextsByLang": {"es": {
+                "headText": [{"_id": "h", "rank": 0, "text": "CABECERA"}],
+                "finalText": [{"_id": "f", "rank": 0, "text": "PIE"}], "dynamicText": "texto sección"}}})
+        if path == "/a7t/complaint-draft":
+            return httpx.Response(202, json={"error": False, "data": {"status": "queued", "jobs": {
+                "verifications": {"jobId": "1", "pollUrl": "/job-status/1"},
+                "pdf": {"jobId": "2", "pollUrl": "/job-status/2"}}}})
+        if path == "/a7t/job-status/1":
+            return httpx.Response(200, json={"status": "completed", "result": {"isAllowed": True}})
+        if path == "/a7t/job-status/2":
+            return httpx.Response(200, json={"status": "completed", "result": {"pdfToken": "tok", "numAtestado": "A1",
+                                                                               "numDiligencia": "D1", "plantilla": "P1"}})
+        if path == "/a7t/download-pdf/tok":
+            return httpx.Response(200, json={"pdfData64": pdf, "reference": "R1"})
+        if path == "/a7t/cancel-complaint":
+            return httpx.Response(200, json={"ok": True})
+        return httpx.Response(404, json={})
+    return h
+
+
+def test_borrador_y_cancelar(tmp_path):
+    calls = []
+    c = Client(sess.Session("tok", None, 9e12), transport=httpx.MockTransport(fake_server(calls)))
+    out = submit.borrador(c, exp_listo(), confirmo=True, experimental=True, salida=tmp_path / "b.pdf")
+    assert out["estado"] == "borrador" and out["no_validado_en_real"] is True
+    assert (tmp_path / "b.pdf").read_bytes().startswith(b"%PDF")
+    draft = next(x for x in calls if x[1] == "/a7t/complaint-draft")
+    assert draft[3]["x-async-draft"] == "true"
+    body = draft[2]
+    assert body["primaryLang"]["header"] == "CABECERA" and body["primaryLang"]["footer"] == "PIE"
+    assert '<section class="wig-section" id="s2">texto sección</section>' in body["diligencia"]["textoLibre"]
+    gen = [x for x in calls if x[1] == "/a7t/templates/generate-text"]
+    assert len(gen) == 2 and gen[1][2]["idActiveSection"] == "s2"
+    assert not any(x[1] == "/a7t/complaint-receipt" for x in calls)
+    t = submit.load_tramite()
+    assert t["diligencia"]["numAtestado"] == "A1"
+
+    r = submit.cancelar(c)
+    assert r["cancelado"]
+    cancel = next(x for x in calls if x[1] == "/a7t/cancel-complaint")
+    assert cancel[2] == {"diligencia": {"plantilla": "P1", "numAtestado": "A1", "numDiligencia": "D1"}}
+    assert submit.load_tramite(required=False) is None
+
+
+def test_enviar_needs_experimental(tmp_path):
+    p = tmp_path / "e.json"
+    p.write_text(json.dumps(exp_listo()))
+    r = runner.invoke(app, ["enviar", str(p), "--confirmo"])
+    assert r.exit_code == 9
+    r = runner.invoke(app, ["cancelar"])
+    assert r.exit_code == 4  # no hay borrador en curso

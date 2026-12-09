@@ -9,7 +9,9 @@ from typing import Any, Callable, Optional
 
 import typer
 
-from . import BASE_URL, __version__, auth, catalog, expediente, public, questionnaire, submit, triage
+from pathlib import Path
+
+from . import BASE_URL, __version__, auth, catalog, expediente, perfil, public, questionnaire, submit, triage
 from .client import Client
 from .errors import CLIError, UsageError
 from .output import emit, emit_error
@@ -22,6 +24,9 @@ app = typer.Typer(
 )
 auth_app = typer.Typer(help="Sesión en la Oficina Virtual (el inicio de sesión lo hace una persona).", no_args_is_help=True)
 app.add_typer(auth_app, name="auth")
+perfil_app = typer.Typer(help="Datos del denunciante guardados en local para no repetirlos en cada denuncia.",
+                         no_args_is_help=True)
+app.add_typer(perfil_app, name="perfil")
 
 
 def command(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -99,9 +104,13 @@ def estado() -> dict:
 
 @app.command()
 @command
-def plantilla(tipo_id: str = typer.Argument(..., help="Id del tipo.")) -> dict:
-    """Expediente JSON vacío para ese tipo, listo para que el agente lo rellene."""
-    return expediente.skeleton(catalog.get(tipo_id))
+def plantilla(tipo_id: str = typer.Argument(..., help="Id del tipo."),
+              sin_perfil: bool = typer.Option(False, "--sin-perfil", help="No copiar el perfil guardado.")) -> dict:
+    """Expediente JSON para ese tipo, con el denunciante ya rellenado desde el perfil si existe."""
+    exp = expediente.skeleton(catalog.get(tipo_id))
+    if not sin_perfil:
+        exp, _ = perfil.apply(exp)
+    return exp
 
 
 @app.command()
@@ -154,10 +163,84 @@ def opciones(lista: str = typer.Argument(..., help="Nombre de la lista, p. ej. s
 
 @app.command()
 @command
+def preparar(fichero: str = typer.Argument(..., help="Expediente JSON.")) -> dict:
+    """Solo lectura: muestra la `diligencia` y las respuestas del cuestionario que se enviarían (requiere sesión)."""
+    exp, _ = perfil.apply(expediente.load(fichero))
+    with Client() as c:
+        out = submit.preparar(c, exp)
+    out.pop("_tpl", None)
+    return out
+
+
+@app.command()
+@command
 def enviar(fichero: str = typer.Argument(..., help="Expediente JSON."),
-           confirmo: bool = typer.Option(False, "--confirmo", help="La persona ha revisado el resumen y confirma presentar la denuncia.")) -> dict:
-    """Presenta la denuncia. Sin --confirmo nunca envía nada (código 8)."""
-    return submit.enviar(expediente.load(fichero), confirmo=confirmo)
+           confirmo: bool = typer.Option(False, "--confirmo", help="La persona ha revisado el resumen y confirma presentar la denuncia."),
+           experimental: bool = typer.Option(False, "--experimental", help="Acepta usar el envío por API aún no validado en real."),
+           salida: Path = typer.Option(Path("borrador.pdf"), help="Dónde guardar el PDF del borrador.")) -> dict:
+    """Paso 1 de 2: genera el BORRADOR en la web (no registra la denuncia). Sin --confirmo no envía nada (código 8)."""
+    exp, _ = perfil.apply(expediente.load(fichero))
+    with Client() as c:
+        return submit.borrador(c, exp, confirmo=confirmo, experimental=experimental, salida=salida)
+
+
+@app.command()
+@command
+def cerrar(comisaria: str = typer.Option("", help="Código de la comisaría (ver `denuncias comisarias`)."),
+           confirmo: bool = typer.Option(False, "--confirmo", help="La persona ha visto el borrador y confirma registrar la denuncia."),
+           experimental: bool = typer.Option(False, "--experimental", help="Acepta usar el cierre por API aún no validado en real."),
+           salida: Path = typer.Option(Path("resguardo.pdf"), help="Dónde guardar el resguardo.")) -> dict:
+    """Paso 2 de 2: registra la denuncia del borrador en curso (firma en comisaría). Irreversible."""
+    with Client() as c:
+        return submit.cerrar(c, comisaria=comisaria, confirmo=confirmo, experimental=experimental, salida=salida)
+
+
+@app.command()
+@command
+def cancelar() -> dict:
+    """Anula el borrador en curso (solo antes de `cerrar`)."""
+    with Client() as c:
+        return submit.cancelar(c)
+
+
+@app.command()
+@command
+def tramite() -> dict:
+    """Borrador en curso guardado por `enviar`, si lo hay."""
+    t = submit.load_tramite(required=False)
+    if not t:
+        return {"en_curso": False}
+    return {"en_curso": True, "tipo": t.get("tipo"), "creado": t.get("creado"), "reference": t.get("reference")}
+
+
+@app.command()
+@command
+def comisarias(provincia: str = typer.Argument(..., help="Provincia (nombre o código INE).")) -> dict:
+    """Comisarías donde ratificar la denuncia, por provincia (requiere sesión)."""
+    with Client() as c:
+        return submit.comisarias(c, provincia)
+
+
+@perfil_app.command("guardar")
+@command
+def perfil_guardar(fichero: str = typer.Argument(..., help="JSON con el bloque `denunciante` (o un expediente; - para stdin).")) -> dict:
+    """Guarda (o sustituye) el perfil del denunciante, solo legible por el usuario."""
+    return perfil.save(expediente.load(fichero))
+
+
+@perfil_app.command("mostrar")
+@command
+def perfil_mostrar() -> dict:
+    """Muestra el perfil guardado."""
+    p = perfil.load()
+    return {"existe": p is not None, "ruta": str(perfil.perfil_path()), "perfil": p}
+
+
+@perfil_app.command("borrar")
+@command
+def perfil_borrar() -> dict:
+    """Borra el perfil guardado."""
+    return perfil.clear()
 
 
 @app.command()

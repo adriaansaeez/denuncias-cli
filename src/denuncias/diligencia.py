@@ -1,0 +1,239 @@
+"""Traduce el expediente del CLI al objeto `diligencia` que construye la web en el navegador.
+
+La estructura y los formatos salen de una sesión real recorrida con datos de prueba (ver
+docs/reconocimiento-ovd.md, secciones 8 y 9). Los códigos (países, provincias, municipios, vías,
+tipo de lugar, objetos) se resuelven en vivo con las listas `/a7t/options` de la web.
+
+Estado: la forma de `denunciante`, `hecho` y `objetos.otros` está comprobada para la familia
+`comparecenciaEspecificaExtravioOSubstraccion` (extravío, hurto, recuperación de efectos). Para los
+demás tipos el CLI no adivina: lanza NotCalibrated.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import unicodedata
+from typing import Any, Callable
+
+from . import catalog
+from .errors import NotCalibrated, ValidationFailed
+
+# Tipo (id_logic) → atributo específico de la diligencia (tabla `ye` del bundle de la web).
+ESPECIFICA = {
+    "extravio": "comparecenciaEspecificaExtravioOSubstraccion",
+    "recuperacion-efectos": "comparecenciaEspecificaExtravioOSubstraccion",
+    "hurto": "comparecenciaEspecificaExtravioOSubstraccion",
+    "robo-con-fuerza-domicilio": "comparecenciaEspecificaSubstraccion",
+    "robo-con-fuerza-domicilio-habitado": "comparecenciaEspecificaSubstraccion",
+    "robo-con-fuerza-garaje": "comparecenciaEspecificaSubstraccion",
+    "robo-con-fuerza-establecimiento": "comparecenciaEspecificaSubstraccion",
+    "robo-con-fuerza-hotel": "comparecenciaEspecificaSubstraccion",
+    "robo-con-fuerza-hotel-habitado": "comparecenciaEspecificaSubstraccion",
+    "dannos-inmueble": "comparecenciaEspecificaDannos",
+    "dannos-vehiculo": "comparecenciaEspecificaDannos",
+    "recuperacion-vehiculo": "comparecenciaEspecificaVehiculo",
+    "robo-de-vehiculo": "comparecenciaEspecificaVehiculo",
+    "robo-vehiculo-interior": "comparecenciaEspecificaVehiculo",
+    "vehiculo-robo-movilidad-personal": "comparecenciaEspecificaVehiculo",
+    "robo-vehiculo-exterior": "comparecenciaEspecificaVehiculo",
+    "vehiculo-apropiacion-indebida": "comparecenciaEspecificaVehiculo",
+    "estafa-bancaria": "comparecenciaEspecificaFraudeInformatico",
+    "permiso-menores": "autorizacionMenor",
+}
+# Familias cuya forma se ha comprobado en real.
+CALIBRADAS = {"comparecenciaEspecificaExtravioOSubstraccion"}
+
+ESPANA = "109"
+# La web añade este sufijo fijo a la hora (copiado tal cual de la web, aunque no sea la zona real).
+SUFIJO_HORA = ":00.000+02:00"
+CALIDAD_TITULAR = {"sujetoPasivo": "1", "enCalidadDe": "2"}
+
+Lookup = Callable[[str, str | None], list[dict]]  # (lista, params) → [{"clave", "valor"}]
+
+
+def _norm(s: Any) -> str:
+    s = unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode()
+    return " ".join(s.lower().replace(".", " ").split())
+
+
+class Codigos:
+    """Resuelve nombres legibles a los códigos de las listas de la web (con caché por lista)."""
+
+    def __init__(self, lookup: Lookup):
+        self._lookup = lookup
+        self._cache: dict[tuple[str, str | None], list[dict]] = {}
+        self.errores: list[dict] = []
+
+    def opciones(self, lista: str, params: str | None = None) -> list[dict]:
+        k = (lista, params)
+        if k not in self._cache:
+            self._cache[k] = self._lookup(lista, params)
+        return self._cache[k]
+
+    def codigo(self, campo: str, lista: str, valor: Any, params: str | None = None, *,
+               obligatorio: bool = True) -> str:
+        v = str(valor or "").strip()
+        if not v:
+            if obligatorio:
+                self.errores.append({"campo": campo, "mensaje": "Obligatorio."})
+            return ""
+        ops = self.opciones(lista, params)
+        for o in ops:
+            if str(o.get("clave")) == v:
+                return v
+        n = _norm(v)
+        hits = [o for o in ops if _norm(o.get("valor")) == n]
+        if not hits:
+            hits = [o for o in ops if n and n in _norm(o.get("valor"))]
+        if len(hits) == 1:
+            return str(hits[0]["clave"])
+        self.errores.append({
+            "campo": campo,
+            "mensaje": f"No encuentro '{v}' en la lista `{lista}`" + (" (ambiguo)" if hits else "") + ".",
+            "sugerencia": f"denuncias opciones {lista}" + (f" --params {params}" if params else ""),
+            "candidatos": [{"clave": o["clave"], "valor": o["valor"]} for o in (hits or [])[:8]],
+        })
+        return ""
+
+    def literal(self, lista: str, clave: str, params: str | None = None) -> str:
+        for o in self.opciones(lista, params):
+            if str(o.get("clave")) == str(clave):
+                return str(o.get("valor") or "")
+        return ""
+
+    def pais(self, campo: str, valor: Any) -> str:
+        v = str(valor or "").strip()
+        if v.upper() in ("ES", "ESP", "ESPAÑA", "ESPANA", ESPANA):
+            return ESPANA
+        return self.codigo(campo, "paises", v)
+
+
+def _ddmmyyyy(iso: str) -> str:
+    try:
+        return dt.date.fromisoformat(iso).strftime("%d/%m/%Y")
+    except ValueError:
+        return iso
+
+
+def _fecha_hora(fecha: str, hora: str) -> str:
+    if not fecha:
+        return ""
+    return f"{fecha}T{hora or '00:00'}{SUFIJO_HORA}"
+
+
+def denunciante(d: dict, cod: Codigos) -> dict:
+    dom = d.get("domicilio") or {}
+    pais_dom = cod.pais("denunciante.domicilio.pais", dom.get("pais") or "ES")
+    en_es = pais_dom == ESPANA
+    prov = cod.codigo("denunciante.domicilio.provincia", "provincias", dom.get("provincia"), obligatorio=en_es) if en_es else ""
+    mun = cod.codigo("denunciante.domicilio.municipio", "municipios-por-provincia", dom.get("municipio"), prov,
+                     obligatorio=en_es) if prov else ""
+    via = cod.codigo("denunciante.domicilio.tipo_via", "vias", dom.get("tipo_via"), obligatorio=False) if en_es else ""
+    pais_nac = cod.pais("denunciante.pais_nacimiento", d.get("pais_nacimiento") or "ES")
+    prov_nac = mun_nac = ""
+    if pais_nac == ESPANA and d.get("provincia_nacimiento"):
+        prov_nac = cod.codigo("denunciante.provincia_nacimiento", "provincias", d.get("provincia_nacimiento"))
+        if prov_nac:
+            mun_nac = cod.codigo("denunciante.municipio_nacimiento", "municipios-por-provincia",
+                                 d.get("municipio_nacimiento"), prov_nac, obligatorio=False)
+    via_txt = cod.literal("vias", via) if via else ""
+    domicilio_txt = ", ".join(x for x in [
+        " ".join(x for x in [via_txt, str(dom.get("nombre_via", "")).strip()] if x),
+        str(dom.get("numero", "")).strip(), str(dom.get("escalera_piso", "")).strip()] if x).upper()
+    ap = " ".join(x for x in [d.get("apellido1", ""), d.get("apellido2", "")] if x)
+    return {
+        "nacionalidad": cod.pais("denunciante.nacionalidad", d.get("nacionalidad") or "ES"),
+        "nombre": str(d.get("nombre", "")).upper(), "apellido1": str(d.get("apellido1", "")).upper(),
+        "apellido2": str(d.get("apellido2", "")).upper(), "apellidos": ap.upper(),
+        "sexo": d.get("sexo", ""), "fechaNacimiento": _ddmmyyyy(str(d.get("fecha_nacimiento", ""))),
+        "paisNacimiento": pais_nac, "provinciaNacimiento": prov_nac, "municipioNacimiento": mun_nac,
+        "nombrePadres": str(d.get("nombre_padres", "")).upper(), "domicilio": domicilio_txt,
+        "paisDomicilio": pais_dom, "provinciaDomicilio": prov, "municipioDomicilio": mun,
+        "tipoViaDomicilio": via, "nombreViaDomicilio": str(dom.get("nombre_via", "")).upper(),
+        "numeroDomicilio": str(dom.get("numero", "")), "escaleraPisoDomicilio": str(dom.get("escalera_piso", "")).upper(),
+        "email": d.get("email", ""), "telefono": d.get("telefono", ""), "telefono1": "",
+        "documento": {"tipoDocumento": d.get("documento_tipo", "D"), "numeroDocumento": str(d.get("documento", "")).upper()},
+        **CALIDAD_TITULAR,
+    }
+
+
+def hecho(h: dict, cod: Codigos) -> dict:
+    lugar = h.get("lugar") or {}
+    pais = cod.pais("hecho.lugar.pais", lugar.get("pais") or "ES")
+    prov = mun = via = ""
+    if pais == ESPANA:
+        prov = cod.codigo("hecho.lugar.provincia", "provincias", lugar.get("provincia"))
+        mun = cod.codigo("hecho.lugar.municipio", "municipios-por-provincia", lugar.get("municipio"), prov) if prov else ""
+        via = cod.codigo("hecho.lugar.tipo_via", "vias", lugar.get("tipo_via"), obligatorio=False)
+    nat = cod.codigo("hecho.naturaleza_lugar", "naturaleza-lugar", h.get("naturaleza_lugar"), obligatorio=False)
+    return {
+        "paisComision": pais,
+        "lugarPercatado": bool(h.get("lugar_percatado")),
+        "naturalezaLugar": nat,
+        "direccion": {"provincia": prov, "municipio": mun, "tipoVia": via,
+                      "nombreVia": str(lugar.get("nombre_via", "")).upper(), "numero": str(lugar.get("numero", "")),
+                      "escaleraPiso": str(lugar.get("escalera_piso", "")).upper(),
+                      "restoDireccion": str(lugar.get("resto_direccion", ""))},
+        "fechaHoraInicio": _fecha_hora(h.get("fecha_inicio", ""), h.get("hora_inicio", "")),
+        "horaInicio": h.get("hora_inicio", ""),
+        "fechaHoraFin": _fecha_hora(h.get("fecha_fin", ""), h.get("hora_fin", "")),
+        "horaFin": h.get("hora_fin", ""),
+    }
+
+
+def _descripcion(nombre: str, o: dict) -> str:
+    partes = [nombre.upper()]
+    if o.get("marca"):
+        partes.append(f"de la marca {o['marca']}")
+    if o.get("modelo"):
+        partes.append(f"modelo {o['modelo']}")
+    if o.get("descripcion"):
+        partes.append(str(o["descripcion"]))
+    if o.get("valor_eur") is None:
+        partes.append("cuyo valor económico no puede determinar en este momento")
+    else:
+        partes.append(f"valorado en {o['valor_eur']} euros")
+    return ", ".join(partes)
+
+
+def objetos(objs: list[dict], cod: Codigos) -> dict:
+    out: dict[str, Any] = {"valorObjetoUnsigned": "", "armas": [], "drogas": [], "artes": [], "docExps": [],
+                           "joyas": [], "objNums": [], "otros": []}
+    total = 0.0
+    for i, o in enumerate(objs):
+        if not any(str(v).strip() for v in o.values() if v is not None):
+            continue
+        codigo = cod.codigo(f"objetos[{i}].categoria", "otros-objetos", o.get("categoria"))
+        nombre = cod.literal("otros-objetos", codigo) or str(o.get("categoria", ""))
+        color = cod.codigo(f"objetos[{i}].color", "colores", o.get("color"), obligatorio=False)
+        valor = o.get("valor_eur")
+        item = {"codigoObjeto": codigo, "cantidad": str(o.get("cantidad") or 1), "marca": o.get("marca", ""),
+                "modelo": o.get("modelo", ""), "color": color, "ubicacion": "",
+                "aportaValoracion": "NO" if valor is None else "SI", "descripcion": _descripcion(nombre, o)}
+        if valor is not None:
+            item["valoracion"] = str(valor)
+            total += float(valor)
+        out["otros"].append(item)
+    out["valorObjetoUnsigned"] = f"{total:g}" if total else ""
+    return out
+
+
+def build(exp: dict, lookup: Lookup) -> dict:
+    """Devuelve la `diligencia` (sin numAtestado/numDiligencia/plantilla, que pone el servidor)."""
+    tipo = catalog.get(exp["tipo"])
+    attr = ESPECIFICA.get(tipo.id_logic)
+    if attr not in CALIBRADAS:
+        raise NotCalibrated(
+            f"La forma de la diligencia para '{tipo.id}' ({attr or 'desconocida'}) aún no está comprobada en real.",
+            hint="Presenta este tipo en la web con `denuncias abrir` usando `denuncias resumen`.",
+            details={"tipo": tipo.id, "atributo": attr, "calibradas": sorted(CALIBRADAS)},
+        )
+    cod = Codigos(lookup)
+    esp = {"denunciante": denunciante(exp.get("denunciante") or {}, cod),
+           "hecho": hecho(exp.get("hecho") or {}, cod),
+           "objetos": objetos(exp.get("objetos") or [], cod),
+           "autores": []}
+    if cod.errores:
+        raise ValidationFailed("Hay datos que no casan con las listas de la web.", details={"errores": cod.errores})
+    return {"asunto": tipo.asunto, "asuntoSecondaryLang": tipo.asunto, "tipoDiligencia": tipo.tipo_diligencia,
+            "idLogic": tipo.id_logic, attr: esp}

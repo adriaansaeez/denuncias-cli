@@ -28,7 +28,7 @@ HECHO = {
     "naturaleza_lugar": "", "localizacion": "", "lugar_percatado": "",
 }
 
-OBJETO = {"categoria": "", "descripcion": "", "marca": "", "modelo": "", "numero_serie": "", "imei": "",
+OBJETO = {"categoria": "", "cantidad": 1, "descripcion": "", "marca": "", "modelo": "", "numero_serie": "", "imei": "",
           "documento_numero": "", "color": "", "valor_eur": None, "asegurado": None, "aseguradora": ""}
 
 VEHICULO = {"tipo": "", "matricula": "", "pais": "ES", "marca": "", "modelo": "", "color": "", "num_bastidor": "",
@@ -61,7 +61,7 @@ def skeleton(tipo: catalog.Tipo) -> dict:
     }
     for b in tipo.bloques:
         exp[b] = json.loads(json.dumps(BLOQUES[b]))
-    exp["relato"] = {"texto": "", "respuestas_cuestionario": {}}
+    exp["relato"] = {"texto": "", "respuestas_cuestionario": []}
     exp["adjuntos"] = []
     exp["firma"] = "comisaria"
     exp["declaraciones"] = {
@@ -100,6 +100,40 @@ def _age(born: dt.date, today: dt.date) -> int:
     return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
 
 
+def check_denunciante(d: dict, *, prefix: str = "denunciante", today: dt.date | None = None) -> tuple[list, list]:
+    """Valida los datos del denunciante (los usa `validar` y `perfil guardar`)."""
+    today = today or dt.date.today()
+    errores: list[dict] = []
+    avisos: list[dict] = []
+
+    def err(campo: str, msg: str) -> None:
+        errores.append({"campo": f"{prefix}.{campo}", "mensaje": msg})
+
+    def warn(campo: str, msg: str) -> None:
+        avisos.append({"campo": f"{prefix}.{campo}", "mensaje": msg})
+
+    for f in ("documento", "nombre", "apellido1", "sexo", "fecha_nacimiento", "email", "telefono"):
+        if not str(d.get(f, "")).strip():
+            err(f, "Obligatorio.")
+    if d.get("sexo") and d["sexo"] not in ("m", "f"):
+        err("sexo", "Usa 'm' o 'f' (lista `sexos` de la web).")
+    if d.get("documento_tipo") in ("D", "R") and d.get("documento") and not _valid_dni(str(d["documento"])):
+        err("documento", "DNI/NIE con letra de control incorrecta.")
+    if d.get("email") and not EMAIL.match(str(d["email"])):
+        err("email", "Email no válido.")
+    fn = str(d.get("fecha_nacimiento", ""))
+    if fn:
+        if not DATE.match(fn):
+            err("fecha_nacimiento", "Formato YYYY-MM-DD.")
+        elif _age(dt.date.fromisoformat(fn), today) < catalog.LIMITES["edad_minima"]:
+            err("fecha_nacimiento", "Solo pueden denunciar por esta vía mayores de edad.")
+    dom = d.get("domicilio") or {}
+    for f in ("provincia", "municipio", "nombre_via"):
+        if not str(dom.get(f, "")).strip():
+            warn(f"domicilio.{f}", "Recomendado: la web lo pedirá.")
+    return errores, avisos
+
+
 def validate(exp: dict, *, for_submit: bool = False, today: dt.date | None = None) -> dict:
     today = today or dt.date.today()
     errores: list[dict] = []
@@ -119,26 +153,9 @@ def validate(exp: dict, *, for_submit: bool = False, today: dt.date | None = Non
     if tipo.planificado:
         err("tipo", "Este tipo aún no está habilitado en la Oficina Virtual.")
 
-    d = exp.get("denunciante") or {}
-    for f in ("documento", "nombre", "apellido1", "sexo", "fecha_nacimiento", "email", "telefono"):
-        if not str(d.get(f, "")).strip():
-            err(f"denunciante.{f}", "Obligatorio.")
-    if d.get("sexo") and d["sexo"] not in ("m", "f"):
-        err("denunciante.sexo", "Usa 'm' o 'f' (lista `sexos` de la web).")
-    if d.get("documento_tipo") in ("D", "R") and d.get("documento") and not _valid_dni(str(d["documento"])):
-        err("denunciante.documento", "DNI/NIE con letra de control incorrecta.")
-    if d.get("email") and not EMAIL.match(str(d["email"])):
-        err("denunciante.email", "Email no válido.")
-    fn = str(d.get("fecha_nacimiento", ""))
-    if fn:
-        if not DATE.match(fn):
-            err("denunciante.fecha_nacimiento", "Formato YYYY-MM-DD.")
-        elif _age(dt.date.fromisoformat(fn), today) < catalog.LIMITES["edad_minima"]:
-            err("denunciante.fecha_nacimiento", "Solo pueden denunciar por esta vía mayores de edad.")
-    dom = d.get("domicilio") or {}
-    for f in ("provincia", "municipio", "nombre_via"):
-        if not str(dom.get(f, "")).strip():
-            warn(f"denunciante.domicilio.{f}", "Recomendado: la web lo pedirá.")
+    e2, a2 = check_denunciante(exp.get("denunciante") or {}, today=today)
+    errores += e2
+    avisos += a2
 
     h = exp.get("hecho") or {}
     fi = str(h.get("fecha_inicio", ""))
