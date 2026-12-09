@@ -370,6 +370,10 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
         st["review"].append({"question": qnode.get("questions", ""), "answer": a.get("text") or text,
                              "questionId": qnode.get("id")})
         st["_picked"].update(answers[i].get("id") for i in pos)
+        for i in pos:
+            for td in answers[i].get("textDump") or []:
+                if td.get("varId") and td not in st.setdefault("textDump", []):
+                    st["textDump"].append(td)
 
     # Preguntas hijas sin contestar de una respuesta elegida.
     for si, st in por_seccion.items():

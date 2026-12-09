@@ -48,14 +48,15 @@ ESPECIFICA = {
 ASUNTO = {"robo-con-fuerza-domicilio": "Robo con fuerza en domicilio",
           "robo-de-vehiculo": "Robo/Hurto de uso de vehículo",
           "dannos-inmueble": "Daños en inmuebles",
-          "estafa-bancaria": "Cargos bancarios no autorizados"}
+          "estafa-bancaria": "Cargos bancarios no autorizados",
+          "dannos-vehiculo": "Daños intencionados en vehículo"}
 # Familias cuya forma se ha comprobado en real.
 CALIBRADAS = {"comparecenciaEspecificaExtravioOSubstraccion", "comparecenciaEspecificaSubstraccion",
               "comparecenciaEspecificaVehiculo", "comparecenciaEspecificaDannos",
               "comparecenciaEspecificaFraudeInformatico"}
 # Familias donde solo algunos tipos están comprobados (los demás de la familia pueden cambiar).
 SOLO_TIPOS = {"comparecenciaEspecificaVehiculo": {"robo-de-vehiculo"},
-              "comparecenciaEspecificaDannos": {"dannos-inmueble"}}
+              "comparecenciaEspecificaDannos": {"dannos-inmueble", "dannos-vehiculo"}}
 # Combustible: la web guarda un código (0 gasolina, 1 gasóleo, 2 otros) y el detalle.
 COMBUSTIBLES = {"gasolina": "0", "gasoil": "1", "gasoleo": "1", "diesel": "1", "hibrido": "2",
                 "hibridoenchufable": "2", "electrico": "2", "gnc": "2", "gnl": "2", "glp": "2", "hidrogeno": "2"}
@@ -292,6 +293,13 @@ def build(exp: dict, lookup: Lookup) -> dict:
     elif attr in ("comparecenciaEspecificaVehiculo", "comparecenciaEspecificaDannos"):
         ind = indicadores(exp)
         dil.update({k: ind[k] for k in ("hasKnownAuthor", "hasSuspectData", "hasWitnessData", "hasSurveillanceCameras")})
+        if tipo.id == "dannos-vehiculo":
+            # Visto en real: en daños el vehículo va en la raíz como `vehiculoOvd`, sin documentos/llaves/placas.
+            v = vehiculo(exp.get("vehiculo") or {}, cod)
+            if cod.errores:
+                raise ValidationFailed("Hay datos que no casan con las listas de la web.", details={"errores": cod.errores})
+            dil["vehiculoOvd"] = {k: v[k] for k in ("color", "combustible", "combustibleDetalle", "marca", "matricula",
+                                                    "modelo", "numBastidor", "pais", "tipo")}
     return dil
 
 
@@ -370,6 +378,15 @@ def vehiculo(v: dict, cod: Codigos) -> dict:
     }
 
 
+def formulario(dil: dict, nombre: str) -> dict | None:
+    """Valores de un formulario de la diligencia (para `textDump` → /a7t/compositor)."""
+    if nombre == "vehiculo" and isinstance(dil.get("vehiculoOvd"), dict):
+        return dil["vehiculoOvd"]
+    attr = next((k for k in dil if k.startswith("comparecencia")), None)
+    val = (dil.get(attr) or {}).get(nombre) if attr else None
+    return val if isinstance(val, dict) else None
+
+
 def aplicar(dil: dict, actualizaciones: list[dict]) -> dict:
     """Aplica lo que el cuestionario escribe en la diligencia (`updateDiligencia` de la plantilla)."""
     attr = next((k for k in dil if k.startswith("comparecencia") or k == "autorizacionMenor"), None)
@@ -379,6 +396,8 @@ def aplicar(dil: dict, actualizaciones: list[dict]) -> dict:
         form, campo = u.get("formulario"), u.get("campo")
         if form and campo and isinstance(dil[attr].get(form), dict):
             dil[attr][form][campo] = u.get("valor", "")
+        elif form == "vehiculo" and campo and isinstance(dil.get("vehiculoOvd"), dict):
+            dil["vehiculoOvd"][campo] = u.get("valor", "")
     return dil
 
 

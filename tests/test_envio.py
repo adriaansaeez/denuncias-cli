@@ -433,11 +433,30 @@ def test_dannos_validation():
     assert any(x["campo"] == "dannos[0].tipo_danno" for x in expediente.validate(e)["errores"])
 
 
-def test_dannos_vehiculo_sigue_sin_calibrar():
+def test_dannos_vehiculo_shape():
     e = exp_dannos()
     e["tipo"] = "dannos-vehiculo"
-    with pytest.raises(NotCalibrated):
-        diligencia.build(e, lookup)
+    e["vehiculo"] = dict(expediente.VEHICULO, tipo="turismo", marca="seat", modelo="Ibiza", color="blanco",
+                         combustible="gasolina", matricula="9999-zzz")
+    d = diligencia.build(e, lookup)
+    assert d["asunto"] == "Daños intencionados en vehículo" and list(d["comparecenciaEspecificaDannos"]) == \
+        ["denunciante", "hecho", "dannos", "autor"]
+    assert d["vehiculoOvd"] == {"color": "BL0", "combustible": "0", "combustibleDetalle": "gasolina",
+                                "marca": "00002A", "matricula": "9999ZZZ", "modelo": "Ibiza", "numBastidor": "",
+                                "pais": "109", "tipo": "09V400"}
+    diligencia.aplicar(d, [{"formulario": "vehiculo", "campo": "aseguradora", "valor": "X"}])
+    assert d["vehiculoOvd"]["aseguradora"] == "X"
+    assert diligencia.formulario(d, "vehiculo") is d["vehiculoOvd"]
+
+
+def test_dannos_html_sin_valoracion_con_ubicacion_como_la_web():
+    web = ('<article id="listado-dannos" class="listado-dannos"><ul class="hover-modal"><li>Objeto afectado: <strong>'
+           'Retrovisor de prueba</strong>. Tipo de daño: <strong>roto</strong>, Ubicación: <strong>Lado izquierdo</strong>, '
+           'no pudiendo determinar su valoración económica en este momento.</li></ul><div id="listado-dannos-valor-total">'
+           '-- En estos momentos no puede aportar una valoración económica total de los daños, por lo que se le informa '
+           'de que deberá recabar dicho dato a la mayor brevedad posible, para el caso de que resulte necesario y le '
+           'fuera requerido por la Policía o por la Autoridad Judicial que conozca de los hechos.</div></article>')
+    assert relato.dannos_html([{"objeto": "retrovisor de prueba", "tipo_danno": "roto", "ubicacion": "lado izquierdo"}]) == web
 
 
 # --- estafa bancaria (visto en real 2026-12-09) ---------------------------------------------------

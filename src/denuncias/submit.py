@@ -212,8 +212,17 @@ def borrador(c: Client, exp: dict, *, confirmo: bool, experimental: bool, salida
     foot: list[dict] = []
     secciones: list[tuple[str, str]] = []
     for s in prep["cuestionario"]["secciones"]:
+        picked = list(s["answers"])
+        # `textDump`: la web añade un resumen de un formulario (p. ej. el vehículo) compuesto por /a7t/compositor.
+        for td in s.get("textDump") or []:
+            valores = diligencia.formulario(prep["diligencia"], td.get("formName", ""))
+            if td.get("source") == "diligenciaForm" and valores:
+                comp = c.post(f"/a7t/compositor/es/{td['formName']}", valores, auth=True, raw=True)
+                txt = (comp or {}).get("data") if isinstance(comp, dict) else None
+                if isinstance(txt, str) and txt.strip():
+                    picked.append({"id": td["varId"], "text": txt, "textPrimaryLang": txt})
         body = {"headerTemplate": relato.header(tpl), "activeSection": s["sectionIndex"],
-                "idActiveSection": s["sectionId"], "answersPicked": s["answers"], "globalVars": [],
+                "idActiveSection": s["sectionId"], "answersPicked": picked, "globalVars": [],
                 "externalData": {}, "language": "es"}
         g = c.post("/a7t/templates/generate-text", body, auth=True, raw=True)
         es = ((g or {}).get("generateTextsByLang") or {}).get("es") or {}
