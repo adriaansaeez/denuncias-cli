@@ -47,7 +47,9 @@ Todo lo que imprime en stdout es JSON.
    con `categoria` de `denuncias opciones joyas` y `material` de `denuncias opciones materiales`. En robo con
    fuerza rellena `hecho.indicadores` según lo contestado (inspección ocular, cámaras, testigos). En robo de
    vehículo, `vehiculo.tipo` de `denuncias opciones vehiculos`, `marca` de `marcas-vehiculo`, `color` de
-   `colores` y `combustible` (gasolina, gasoil, hibrido, hibridoEnchufable, electrico, gnc, gnl, glp, hidrogeno). Comprueba todo con
+   `colores` y `combustible` (gasolina, gasoil, hibrido, hibridoEnchufable, electrico, gnc, gnl, glp, hidrogeno). En daños
+   en inmueble, `dannos` es una lista de `{objeto, tipo_danno, ubicacion, valoracion_eur}` (uno por daño; sin valoración
+   se deja `null`); la pregunta de "relación de daños" se contesta sin `texto` y el CLI escribe la lista como la web. Comprueba todo con
    `denuncias preparar exp.json` (solo lectura) hasta que salga `"listo": true` y sin errores.
 7. **Revisión:** `denuncias resumen exp.json` → enséñale `texto` tal cual. Si confirma, pon a `true` las
    `declaraciones` y ejecuta `denuncias validar exp.json --para-enviar`.

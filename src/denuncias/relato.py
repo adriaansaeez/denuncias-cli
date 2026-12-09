@@ -25,6 +25,9 @@ Otros tipos de respuesta (vistos en robo con fuerza):
 - Lista para marcar de la web (`genericModal`, p. ej. quién tiene llaves del vehículo): `texto` con lo
   marcado.
 
+- Relación de daños (`dannosSidenpol`, en daños): no lleva `texto`; el CLI escribe la lista igual que la
+  web a partir de `dannos` del expediente ([{objeto, tipo_danno, ubicacion, valoracion_eur}]).
+
 Algunas respuestas escriben en la diligencia (`updateDiligencia`, p. ej. si la documentación del
 vehículo estaba dentro → `vehiculo.documentos = "V"`); salen en `actualizaciones` y `preparar` las aplica.
 
@@ -99,12 +102,63 @@ def _euros(v: str) -> str | None:
     return f"{entero} euros (EUR)"
 
 
+def _miles(v: Any) -> str:
+    """Formato de la web para euros: 1.234 o 1.234,50."""
+    n = float(v)
+    if n.is_integer():
+        return f"{int(n):,}".replace(",", ".")
+    ent, dec = f"{n:.2f}".split(".")
+    return f"{int(ent):,}".replace(",", ".") + "," + dec
+
+
+def _primera_mayus(t: str) -> str:
+    return t[:1].upper() + t[1:] if t else t
+
+
+def dannos_html(dannos: list[dict]) -> str:
+    """Lista de daños tal como la escribe la web (servicio `dannos-listado`, textos de es.json)."""
+    out = '<article id="listado-dannos" class="listado-dannos"><ul class="hover-modal">'
+    total = 0.0
+    for d in dannos:
+        li = (f"<li>Objeto afectado: <strong>{_primera_mayus(str(d.get('objeto', '')))}</strong>. "
+              f"Tipo de daño: <strong>{d.get('tipo_danno', '')}</strong>")
+        if str(d.get("ubicacion") or "").strip():
+            li += f", Ubicación: <strong>{_primera_mayus(str(d['ubicacion']))}</strong>"
+        v = d.get("valoracion_eur")
+        if v not in (None, "", 0):
+            li += f", con una valoración económica aproximada de: <strong>{_miles(v)} euros</strong>."
+            total += float(v)
+        else:
+            li += ", no pudiendo determinar su valoración económica en este momento."
+        out += li + "</li>"
+    out += "</ul>"
+    if total:
+        out += ('<div id="listado-dannos-valor-total">-- La estimación de los daños valorados económicamente asciende '
+                f"en su conjunto a un <u>TOTAL DE {_miles(total)} EUROS</u>, sin perjuicio de la valoración técnica o "
+                "pericial que, en su caso, pudiera realizarse.</div>")
+    else:
+        out += ('<div id="listado-dannos-valor-total">-- En estos momentos no puede aportar una valoración económica '
+                "total de los daños, por lo que se le informa de que deberá recabar dicho dato a la mayor brevedad "
+                "posible, para el caso de que resulte necesario y le fuera requerido por la Policía o por la "
+                "Autoridad Judicial que conozca de los hechos.</div>")
+    return out + "</article>"
+
+
+def _dannos_records(dannos: list[dict]) -> list[dict]:
+    import secrets
+    return [{"objeto": str(d.get("objeto", "")).lower(), "tipoDanno": d.get("tipo_danno", ""),
+             "ubicacion": d.get("ubicacion", "") or "",
+             "aportaValoracion": "Sí" if d.get("valoracion_eur") not in (None, "", 0) else "No",
+             **({"valoracion": d["valoracion_eur"]} if d.get("valoracion_eur") not in (None, "", 0) else {}),
+             "id": secrets.token_hex(6)} for d in dannos]
+
+
 def _es_campo(a: dict) -> bool:
     """Respuesta sin opción que elegir: la web muestra un campo para escribir."""
     return (not a.get("radio") and not str(a.get("text") or "").strip() and a.get("redaction") is None
             and not a.get("list") and not _es_fecha(a) and not _es_dia(a) and not a.get("objectSidenpol")
             and not a.get("calidadDenunciante") and not a.get("filiation") and not a.get("currencyValue")
-            and not a.get("genericModal"))
+            and not a.get("genericModal") and not a.get("dannosSidenpol"))
 
 
 def _fecha_texto(a: dict, valor: str, hecho: dict) -> tuple[str, dict | None, str | None]:
@@ -131,7 +185,8 @@ NUMERICOS = {"number", "car-kilometers"}
 _FECHA = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):?(\d{2})?$")
 
 
-def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict | None = None) -> dict:
+def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict | None = None,
+            dannos: list[dict] | None = None) -> dict:
     """Valida las respuestas y devuelve {secciones: [...], errores: [...], avisos: [...]}."""
     sections = _sections(tpl, lang)
     errores: list[dict] = []
@@ -175,6 +230,7 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
         a = answers[ai]
         texto_libre = str(r.get("texto", "")).strip()
         date_parts = None
+        exchange = None
         if multi and len(ids) > 1 and not qnode.get("multiSelect") and any(not answers[i].get("radio") for i in pos):
             errores.append({"campo": campo, "mensaje": "Solo las preguntas de opciones admiten varias respuestas."})
             continue
@@ -190,6 +246,14 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
                 text = ""
             else:
                 text = f"{m.group(3)}/{m.group(2)}/{m.group(1)}"
+        elif a.get("dannosSidenpol"):
+            dn = [d for d in dannos or [] if str((d or {}).get("objeto", "")).strip()]
+            if not dn:
+                errores.append({"campo": "dannos", "mensaje": "Esta pregunta usa la relación de daños: rellena `dannos` "
+                                                              "del expediente (objeto, tipo_danno, valoracion_eur)."})
+            text = dannos_html(dn)
+            exchange = {"provider": "dannos-listado", "data": text, "dataPrimaryLang": text,
+                        "dannosListado": {"records": _dannos_records(dn)}}
         elif a.get("currencyValue"):
             text = _euros(texto_libre) if texto_libre else None
             if not text:
@@ -245,6 +309,8 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
                                     "requirementsSet": []} for i in pos]
         if date_parts:
             ans["dateParts"] = date_parts
+        if exchange:
+            ans["exchangeData"] = exchange
         st["answers"].append(ans)
         st["hints"].append(a.get("hint", ""))
         st["review"].append({"question": qnode.get("questions", ""), "answer": a.get("text") or text,

@@ -46,12 +46,14 @@ ESPECIFICA = {
 }
 # `asunto` que pone la web cuando no coincide con el nombre del catálogo (visto en real).
 ASUNTO = {"robo-con-fuerza-domicilio": "Robo con fuerza en domicilio",
-          "robo-de-vehiculo": "Robo/Hurto de uso de vehículo"}
+          "robo-de-vehiculo": "Robo/Hurto de uso de vehículo",
+          "dannos-inmueble": "Daños en inmuebles"}
 # Familias cuya forma se ha comprobado en real.
 CALIBRADAS = {"comparecenciaEspecificaExtravioOSubstraccion", "comparecenciaEspecificaSubstraccion",
-              "comparecenciaEspecificaVehiculo"}
+              "comparecenciaEspecificaVehiculo", "comparecenciaEspecificaDannos"}
 # Familias donde solo algunos tipos están comprobados (los demás de la familia pueden cambiar).
-SOLO_TIPOS = {"comparecenciaEspecificaVehiculo": {"robo-de-vehiculo"}}
+SOLO_TIPOS = {"comparecenciaEspecificaVehiculo": {"robo-de-vehiculo"},
+              "comparecenciaEspecificaDannos": {"dannos-inmueble"}}
 # Combustible: la web guarda un código (0 gasolina, 1 gasóleo, 2 otros) y el detalle.
 COMBUSTIBLES = {"gasolina": "0", "gasoil": "1", "gasoleo": "1", "diesel": "1", "hibrido": "2",
                 "hibridoenchufable": "2", "electrico": "2", "gnc": "2", "gnl": "2", "glp": "2", "hidrogeno": "2"}
@@ -269,6 +271,9 @@ def build(exp: dict, lookup: Lookup) -> dict:
     if attr == "comparecenciaEspecificaVehiculo":
         esp = {"denunciante": esp["denunciante"], "hecho": esp["hecho"],
                "vehiculo": vehiculo(exp.get("vehiculo") or {}, cod), "objetos": esp["objetos"], "autores": []}
+    elif attr == "comparecenciaEspecificaDannos":
+        # Visto en real: `dannos` queda vacío (la lista va en el relato) y la clave es `autor`, en singular.
+        esp = {"denunciante": esp["denunciante"], "hecho": esp["hecho"], "dannos": {}, "autor": []}
     if cod.errores:
         raise ValidationFailed("Hay datos que no casan con las listas de la web.", details={"errores": cod.errores})
     asunto = ASUNTO.get(tipo.id, tipo.asunto)
@@ -276,7 +281,7 @@ def build(exp: dict, lookup: Lookup) -> dict:
            "idLogic": tipo.id_logic, attr: esp}
     if attr == "comparecenciaEspecificaSubstraccion":
         dil.update(indicadores(exp))
-    elif attr == "comparecenciaEspecificaVehiculo":
+    elif attr in ("comparecenciaEspecificaVehiculo", "comparecenciaEspecificaDannos"):
         ind = indicadores(exp)
         dil.update({k: ind[k] for k in ("hasKnownAuthor", "hasSuspectData", "hasWitnessData", "hasSurveillanceCameras")})
     return dil

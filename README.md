@@ -94,12 +94,12 @@ Chrome o Edge que ya tengas instalado (si no hay ninguno, descarga Chromium la p
 - ✅ Sesión, cuestionario en vivo y listas de opciones.
 - ✅ Estructura de `diligencia` comprobada en la web real (con datos de prueba) para **extravío, hurto,
   recuperación de efectos, robo con fuerza** (domicilio; el resto de robos con fuerza comparten la misma
-  familia) **y robo de vehículo completo**; respuestas del cuestionario que escriben en la diligencia; objetos `otros` y `joyas`; preguntas de fecha, de escribir y de selección múltiple; códigos de país, provincia, municipio, vía, tipo de lugar y objetos resueltos en vivo.
+  familia) **, robo de vehículo completo y daños en inmueble** (con su relación de daños escrita igual que la web); respuestas del cuestionario que escriben en la diligencia; objetos `otros` y `joyas`; preguntas de fecha, de escribir y de selección múltiple; códigos de país, provincia, municipio, vía, tipo de lugar y objetos resueltos en vivo.
 - 🧪 **Envío por la vía de comisaría (experimental).** `enviar` → `cerrar` reproduce las llamadas de la web
   (`generate-text`, `complaint-draft`, `job-status`, `download-pdf`, `complaint-receipt`, `cancel-complaint`),
   pero hechas por el CLI aún **no se han validado contra la web real**. Por eso exigen `--experimental` además
   de `--confirmo`. Sin él salen con código 9 y la persona puede presentarla en la web con `denuncias abrir`.
-- ⏳ Tarjetas y móviles robados (se mapean al formulario de la web pero aún no se envían), daños, el resto de
+- ⏳ Tarjetas y móviles robados (se mapean al formulario de la web pero aún no se envían), daños en vehículo, el resto de
   vehículos (interior, exterior, VMP/bicicleta, apropiación indebida, recuperación), estafa bancaria y permiso de menores: salen con código 9 hasta comprobar
   su estructura en real.
 - ❌ Firma con Cl@ve o DNIe: fuera de alcance.

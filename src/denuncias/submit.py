@@ -168,7 +168,7 @@ def preparar(c: Client, exp: dict) -> dict:
     tid = template_id_for(c, tipo)
     tpl = unwrap(c.get(f"/a7t/templates/es/{tid}", auth=True, raw=True))
     resp = (exp.get("relato") or {}).get("respuestas_cuestionario") or []
-    cuest = relato.resolve(tpl, resp, hecho=exp.get("hecho") or {})
+    cuest = relato.resolve(tpl, resp, hecho=exp.get("hecho") or {}, dannos=exp.get("dannos") if isinstance(exp.get("dannos"), list) else None)
     diligencia.aplicar(dil, cuest.get("actualizaciones") or [])
     return {"tipo": tipo.id, "template_id": tid, "diligencia": dil, "cuestionario": cuest,
             "listo": not cuest["errores"], "_tpl": tpl}

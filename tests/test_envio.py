@@ -366,3 +366,75 @@ def test_relato_modal_and_currency_need_text():
     ])
     msgs = " ".join(e["mensaje"] for e in r["errores"])
     assert "Importe" in msgs and "marcar" in msgs
+
+
+# --- daños en inmueble (visto en real 2026-12-09) -------------------------------------------------
+
+WEB_DANNOS = ('<article id="listado-dannos" class="listado-dannos"><ul class="hover-modal"><li>Objeto afectado: '
+              '<strong>Puerta de prueba</strong>. Tipo de daño: <strong>pintada</strong>, con una valoración '
+              'económica aproximada de: <strong>150 euros</strong>.</li></ul><div id="listado-dannos-valor-total">'
+              '-- La estimación de los daños valorados económicamente asciende en su conjunto a un <u>TOTAL DE 150 '
+              'EUROS</u>, sin perjuicio de la valoración técnica o pericial que, en su caso, pudiera realizarse.</div>'
+              '</article>')
+
+TPL_DANNOS = {"es": {"header": {"id": "647b", "id_logic": "dannos-inmueble"}, "questionsTemplate": [
+    {"id": "s1", "id_logico": "relacion-dannos-inmueble", "requirementsToBeShown": [], "questions": [
+        {"id": "a", "questions": "Relación de daños", "answers": [
+            {"id": "a0", "text": "", "dannosSidenpol": {"type": "inmuebleDannos"}, "radio": False, "questions": [],
+             "updateDiligencia": []}]}]},
+]}}
+
+
+def exp_dannos():
+    e = exp_listo()
+    e["tipo"] = "dannos-inmueble"
+    e.pop("objetos", None)
+    e["dannos"] = [dict(expediente.DANNO, objeto="puerta de prueba", tipo_danno="pintada", valoracion_eur=150)]
+    return e
+
+
+def test_dannos_html_igual_que_la_web():
+    assert relato.dannos_html([{"objeto": "puerta de prueba", "tipo_danno": "pintada", "valoracion_eur": 150}]) == WEB_DANNOS
+    h = relato.dannos_html([{"objeto": "ventana", "tipo_danno": "rota", "ubicacion": "salón", "valoracion_eur": 1250.5},
+                            {"objeto": "buzón", "tipo_danno": "arrancado"}])
+    assert "Ubicación: <strong>Salón</strong>" in h and "<strong>1.250,50 euros</strong>" in h
+    assert "no pudiendo determinar su valoración económica en este momento.</li>" in h
+    assert "TOTAL DE 1.250,50 EUROS" in h
+    assert "no puede aportar una valoración" in relato.dannos_html([{"objeto": "x", "tipo_danno": "y"}])
+
+
+def test_relato_dannos_usa_expediente():
+    r = relato.resolve(TPL_DANNOS, [{"seccion": "relacion-dannos-inmueble", "pregunta": "a", "respuesta": "a0"}],
+                       dannos=exp_dannos()["dannos"])
+    assert r["errores"] == []
+    a = r["secciones"][0]["answers"][0]
+    assert a["text"] == WEB_DANNOS and a["exchangeData"]["provider"] == "dannos-listado"
+    rec = a["exchangeData"]["dannosListado"]["records"][0]
+    assert rec["aportaValoracion"] == "Sí" and rec["valoracion"] == 150 and rec["tipoDanno"] == "pintada"
+    r = relato.resolve(TPL_DANNOS, [{"seccion": "relacion-dannos-inmueble", "pregunta": "a", "respuesta": "a0"}])
+    assert any(e["campo"] == "dannos" for e in r["errores"])
+
+
+def test_diligencia_dannos_shape():
+    d = diligencia.build(exp_dannos(), lookup)
+    assert d["tipoDiligencia"] == "D0" and d["asunto"] == "Daños en inmuebles" and d["idLogic"] == "dannos-inmueble"
+    esp = d["comparecenciaEspecificaDannos"]
+    assert list(esp) == ["denunciante", "hecho", "dannos", "autor"] and esp["dannos"] == {} and esp["autor"] == []
+    assert {k: d[k] for k in ("hasKnownAuthor", "hasSuspectData", "hasWitnessData", "hasSurveillanceCameras")} == \
+        {"hasKnownAuthor": False, "hasSuspectData": False, "hasWitnessData": False, "hasSurveillanceCameras": False}
+
+
+def test_dannos_validation():
+    e = exp_dannos()
+    assert not [x for x in expediente.validate(e)["errores"] if x["campo"].startswith("dannos")]
+    e["dannos"] = [dict(expediente.DANNO)]
+    assert any(x["campo"] == "dannos" for x in expediente.validate(e)["errores"])
+    e["dannos"] = [dict(expediente.DANNO, objeto="puerta")]
+    assert any(x["campo"] == "dannos[0].tipo_danno" for x in expediente.validate(e)["errores"])
+
+
+def test_dannos_vehiculo_sigue_sin_calibrar():
+    e = exp_dannos()
+    e["tipo"] = "dannos-vehiculo"
+    with pytest.raises(NotCalibrated):
+        diligencia.build(e, lookup)

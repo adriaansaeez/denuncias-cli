@@ -39,13 +39,14 @@ VEHICULO = {"tipo": "", "matricula": "", "pais": "ES", "marca": "", "modelo": ""
             "combustible": "", "aseguradora": "", "modalidad_seguro": "", "llaves_sustraidas": None,
             "documentos_sustraidos": None, "placas_sustraidas": None, "caracteristicas": "", "observaciones": ""}
 
-DANNOS = {"objeto_danado": "", "descripcion_danos": "", "valoracion_eur": None}
+# Un registro por daño, como la lista de la web ("Relación de daños apreciados").
+DANNO = {"objeto": "", "tipo_danno": "", "ubicacion": "", "valoracion_eur": None}
 CARGO = {"fecha": "", "importe_eur": None, "concepto_o_comercio": "", "medio_pago": "", "ultimos_digitos": "",
          "entidad": ""}
 AUTOR = {"descripcion": "", "conocido": False, "nombre": ""}
 
 BLOQUES = {
-    "objetos": [OBJETO], "vehiculo": VEHICULO, "dannos": DANNOS, "cargos": [CARGO], "autores": [AUTOR],
+    "objetos": [OBJETO], "vehiculo": VEHICULO, "dannos": [DANNO], "cargos": [CARGO], "autores": [AUTOR],
     "menor": {"nombre": "", "apellido1": "", "apellido2": "", "documento": "", "fecha_nacimiento": ""},
     "viaje": {"fecha_salida": "", "fecha_regreso": "", "paises": [], "lugar": ""},
     "acompanantes": [{"nombre": "", "apellido1": "", "documento": ""}],
@@ -206,9 +207,19 @@ def validate(exp: dict, *, for_submit: bool = False, today: dt.date | None = Non
             if not str(v.get(f, "")).strip():
                 err(f"vehiculo.{f}", "Obligatorio.")
     if "dannos" in tipo.bloques:
-        dn = exp.get("dannos") or {}
-        if not str(dn.get("descripcion_danos", "")).strip():
-            err("dannos.descripcion_danos", "Describe los daños.")
+        dn = exp.get("dannos")
+        if not isinstance(dn, list):
+            err("dannos", "Debe ser una lista de {objeto, tipo_danno, ubicacion, valoracion_eur}.")
+            dn = []
+        dn = [d for d in dn if any(str(v).strip() for v in (d or {}).values() if v is not None)]
+        if not dn:
+            err("dannos", "Indica al menos un daño (objeto afectado y tipo de daño).")
+        for i, d in enumerate(dn):
+            for f in ("objeto", "tipo_danno"):
+                if not str(d.get(f, "")).strip():
+                    err(f"dannos[{i}].{f}", "Obligatorio.")
+            if d.get("valoracion_eur") is None:
+                warn(f"dannos[{i}].valoracion_eur", "Sin valoración la web dice que no puede determinarla ahora.")
     if "cargos" in tipo.bloques:
         cs = [c for c in exp.get("cargos") or [] if c.get("importe_eur") is not None]
         if not cs:
