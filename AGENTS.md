@@ -37,9 +37,13 @@ Todo lo que imprime en stdout es JSON.
 6. **Cuestionario del relato:** `denuncias cuestionario <id>` → plantilla en `raw.es.questionsTemplate`
    (secciones → preguntas → respuestas con `id`). Haz cada pregunta y guarda, en orden, una lista en
    `relato.respuestas_cuestionario`: `{"seccion": "<id_logico>", "pregunta": "<id>", "respuesta": "<id>"}`, más
-   `"texto"` en las respuestas de texto libre (`redaction`) o la clave elegida en las de lista (`list`). Escribe
+   `"texto"` en las respuestas de texto libre (`redaction`), en los campos de escribir sin opciones (p. ej. un
+   número de personas) o la clave elegida en las de lista (`list`). Fechas (`type` `date-time-*`): `"texto":
+   "YYYY-MM-DD HH:MM"`, o nada y se toman de `hecho`. Selección múltiple: `"respuesta": ["a0", "a2"]`. Escribe
    también `relato.texto` en primera persona para el resumen. Usa códigos o nombres de las listas en provincia,
-   municipio, tipo de vía, `hecho.naturaleza_lugar` y `objetos[].categoria`. Comprueba todo con
+   municipio, tipo de vía, `hecho.naturaleza_lugar` y `objetos[].categoria`. Joyas: `objetos[].tipo: "joya"`
+   con `categoria` de `denuncias opciones joyas` y `material` de `denuncias opciones materiales`. En robo con
+   fuerza rellena `hecho.indicadores` según lo contestado (inspección ocular, cámaras, testigos). Comprueba todo con
    `denuncias preparar exp.json` (solo lectura) hasta que salga `"listo": true` y sin errores.
 7. **Revisión:** `denuncias resumen exp.json` → enséñale `texto` tal cual. Si confirma, pon a `true` las
    `declaraciones` y ejecuta `denuncias validar exp.json --para-enviar`.

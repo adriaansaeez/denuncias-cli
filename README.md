@@ -92,13 +92,14 @@ Chrome o Edge que ya tengas instalado (si no hay ninguno, descarga Chromium la p
 
 - ✅ Catálogo completo, triage oficial, información previa, expediente, validación y perfil del denunciante.
 - ✅ Sesión, cuestionario en vivo y listas de opciones.
-- ✅ Estructura de `diligencia` comprobada en la web real (con datos de prueba) para **extravío, hurto y
-  recuperación de efectos**; códigos de país, provincia, municipio, vía, tipo de lugar y objetos resueltos en vivo.
+- ✅ Estructura de `diligencia` comprobada en la web real (con datos de prueba) para **extravío, hurto,
+  recuperación de efectos y robo con fuerza** (domicilio; el resto de robos con fuerza comparten la misma
+  familia); objetos `otros` y `joyas`; preguntas de fecha, de escribir y de selección múltiple; códigos de país, provincia, municipio, vía, tipo de lugar y objetos resueltos en vivo.
 - 🧪 **Envío por la vía de comisaría (experimental).** `enviar` → `cerrar` reproduce las llamadas de la web
   (`generate-text`, `complaint-draft`, `job-status`, `download-pdf`, `complaint-receipt`, `cancel-complaint`),
   pero hechas por el CLI aún **no se han validado contra la web real**. Por eso exigen `--experimental` además
   de `--confirmo`. Sin él salen con código 9 y la persona puede presentarla en la web con `denuncias abrir`.
-- ⏳ Robo con fuerza, daños, vehículos, estafa bancaria y permiso de menores: salen con código 9 hasta comprobar
+- ⏳ Tarjetas y móviles robados (se mapean al formulario de la web pero aún no se envían), daños, vehículos, estafa bancaria y permiso de menores: salen con código 9 hasta comprobar
   su estructura en real.
 - ❌ Firma con Cl@ve o DNIe: fuera de alcance.
 

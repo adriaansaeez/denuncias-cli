@@ -4,9 +4,12 @@ La estructura y los formatos salen de una sesión real recorrida con datos de pr
 docs/reconocimiento-ovd.md, secciones 8 y 9). Los códigos (países, provincias, municipios, vías,
 tipo de lugar, objetos) se resuelven en vivo con las listas `/a7t/options` de la web.
 
-Estado: la forma de `denunciante`, `hecho` y `objetos.otros` está comprobada para la familia
-`comparecenciaEspecificaExtravioOSubstraccion` (extravío, hurto, recuperación de efectos). Para los
-demás tipos el CLI no adivina: lanza NotCalibrated.
+Estado: la forma está comprobada para dos familias:
+- `comparecenciaEspecificaExtravioOSubstraccion` (extravío, hurto, recuperación de efectos).
+- `comparecenciaEspecificaSubstraccion` (robo con fuerza): igual, más `autores` y unas banderas
+  en la raíz de la diligencia (`hasInspOcular`, `hasSurveillanceCameras`, testigos, autor).
+Objetos comprobados: `otros` (lista `otros-objetos`) y `joyas` (listas `joyas` y `materiales`).
+Para los demás tipos el CLI no adivina: lanza NotCalibrated.
 """
 
 from __future__ import annotations
@@ -40,8 +43,17 @@ ESPECIFICA = {
     "estafa-bancaria": "comparecenciaEspecificaFraudeInformatico",
     "permiso-menores": "autorizacionMenor",
 }
+# `asunto` que pone la web cuando no coincide con el nombre del catálogo (visto en real).
+ASUNTO = {"robo-con-fuerza-domicilio": "Robo con fuerza en domicilio"}
 # Familias cuya forma se ha comprobado en real.
-CALIBRADAS = {"comparecenciaEspecificaExtravioOSubstraccion"}
+CALIBRADAS = {"comparecenciaEspecificaExtravioOSubstraccion", "comparecenciaEspecificaSubstraccion"}
+# Banderas que la web pone en la raíz de la diligencia en robo con fuerza (vistas en real).
+INDICADORES = {
+    "inspeccion_ocular": ("hasInspOcular", True),
+    "camaras_vigilancia": ("hasSurveillanceCameras", False),
+    "testigos": ("hasWitnessData", False),
+    "testigos_aportan_datos": ("witnessProvidesInfo", False),
+}
 
 ESPANA = "109"
 # La web añade este sufijo fijo a la hora (copiado tal cual de la web, aunque no sea la zona real).
@@ -203,10 +215,23 @@ def objetos(objs: list[dict], cod: Codigos) -> dict:
     for i, o in enumerate(objs):
         if not any(str(v).strip() for v in o.values() if v is not None):
             continue
+        valor = o.get("valor_eur")
+        if str(o.get("tipo", "")).lower() in ("joya", "joyas"):
+            tj = cod.codigo(f"objetos[{i}].categoria", "joyas", o.get("categoria"))
+            joya = {"tipoJoya": tj, "marca": o.get("marca", ""), "modelo": o.get("modelo", ""),
+                    "valor": valor if valor is not None else "", "inscripcion1": o.get("inscripcion", ""),
+                    "inscripcion2": "",
+                    "material": cod.codigo(f"objetos[{i}].material", "materiales", o.get("material"), obligatorio=False),
+                    "color": cod.codigo(f"objetos[{i}].color", "colores", o.get("color"), obligatorio=False),
+                    "peso": str(o.get("peso", "") or ""), "descripcion": o.get("descripcion", ""), "ubicacion": "",
+                    "aportaValoracion": "NO" if valor is None else "SI"}
+            if valor is not None:
+                total += float(valor)
+            out["joyas"].append(joya)
+            continue
         codigo = cod.codigo(f"objetos[{i}].categoria", "otros-objetos", o.get("categoria"))
         nombre = cod.literal("otros-objetos", codigo) or str(o.get("categoria", ""))
         color = cod.codigo(f"objetos[{i}].color", "colores", o.get("color"), obligatorio=False)
-        valor = o.get("valor_eur")
         item = {"codigoObjeto": codigo, "cantidad": str(o.get("cantidad") or 1), "marca": o.get("marca", ""),
                 "modelo": o.get("modelo", ""), "color": color, "ubicacion": "",
                 "aportaValoracion": "NO" if valor is None else "SI", "descripcion": _descripcion(nombre, o)}
@@ -235,5 +260,20 @@ def build(exp: dict, lookup: Lookup) -> dict:
            "autores": []}
     if cod.errores:
         raise ValidationFailed("Hay datos que no casan con las listas de la web.", details={"errores": cod.errores})
-    return {"asunto": tipo.asunto, "asuntoSecondaryLang": tipo.asunto, "tipoDiligencia": tipo.tipo_diligencia,
-            "idLogic": tipo.id_logic, attr: esp}
+    asunto = ASUNTO.get(tipo.id, tipo.asunto)
+    dil = {"asunto": asunto, "asuntoSecondaryLang": asunto, "tipoDiligencia": tipo.tipo_diligencia,
+           "idLogic": tipo.id_logic, attr: esp}
+    if attr == "comparecenciaEspecificaSubstraccion":
+        dil.update(indicadores(exp))
+    return dil
+
+
+def indicadores(exp: dict) -> dict:
+    """Banderas de robo con fuerza. Salen de `hecho.indicadores` y de `autores` del expediente."""
+    ind = (exp.get("hecho") or {}).get("indicadores") or {}
+    autores = [a for a in exp.get("autores") or [] if any(str(v).strip() for v in a.values() if v not in (None, False))]
+    out = {"hasKnownAuthor": any(a.get("conocido") for a in autores),
+           "hasSuspectData": any(str(a.get("descripcion", "")).strip() or str(a.get("nombre", "")).strip() for a in autores)}
+    for k, (campo, defecto) in INDICADORES.items():
+        out[campo] = bool(ind.get(k, defecto))
+    return out

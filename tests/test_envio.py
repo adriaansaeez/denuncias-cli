@@ -215,3 +215,77 @@ def test_enviar_needs_experimental(tmp_path):
     assert r.exit_code == 9
     r = runner.invoke(app, ["cancelar"])
     assert r.exit_code == 4  # no hay borrador en curso
+
+
+# --- robo con fuerza (Substraccion), comprobado en real 2026-12-09 ---------------------------------
+
+LISTAS[("joyas", None)] = [{"clave": "02JA00", "valor": "ANILLO"}, {"clave": "02JP00", "valor": "PULSERA"}]
+LISTAS[("materiales", None)] = [{"clave": "NN0", "valor": "ORO"}, {"clave": "NAG", "valor": "PLATA"}]
+LISTAS[("naturaleza-lugar", None)].append({"clave": "502", "valor": "PISO"})
+
+
+def exp_robo():
+    e = exp_listo()
+    e["tipo"] = "robo-con-fuerza-domicilio"
+    e["hecho"]["naturaleza_lugar"] = "502"
+    e["hecho"]["indicadores"] = {"inspeccion_ocular": True, "testigos": True}
+    e["objetos"] = [{"tipo": "joya", "categoria": "anillo", "material": "oro", "valor_eur": 100}]
+    e["autores"] = [{"descripcion": "", "conocido": False, "nombre": ""}]
+    return e
+
+
+def test_diligencia_robo_shape():
+    d = diligencia.build(exp_robo(), lookup)
+    assert d["tipoDiligencia"] == "C2" and d["asunto"] == "Robo con fuerza en domicilio"
+    esp = d["comparecenciaEspecificaSubstraccion"]
+    assert esp["autores"] == [] and esp["hecho"]["naturalezaLugar"] == "502"
+    j = esp["objetos"]["joyas"][0]
+    assert j["tipoJoya"] == "02JA00" and j["material"] == "NN0" and j["valor"] == 100 and j["aportaValoracion"] == "SI"
+    assert esp["objetos"]["otros"] == [] and esp["objetos"]["valorObjetoUnsigned"] == "100"
+    assert d["hasInspOcular"] is True and d["hasSurveillanceCameras"] is False
+    assert d["hasWitnessData"] is True and d["hasKnownAuthor"] is False and d["hasSuspectData"] is False
+
+
+def test_extravio_has_no_robo_flags():
+    assert "hasInspOcular" not in diligencia.build(exp_listo(), lookup)
+
+
+TPL_ROBO = {"es": {"header": {"id": "640b", "id_logic": "robo-con-fuerza-domicilio"}, "questionsTemplate": [
+    {"id": "s1", "id_logico": "datos-hecho-robo-domicilio", "requirementsToBeShown": [], "questions": [
+        {"id": "a", "questions": "¿Cuándo abandonaron el inmueble?", "answers": [
+            {"id": "a0", "text": "", "type": "date-time-start-complaint", "radio": False, "questions": []}]},
+        {"id": "b", "questions": "¿Cuándo lo descubrió?", "answers": [
+            {"id": "b0", "text": "", "type": "date-time-time-first-end-complaint", "radio": False, "questions": []}]}]},
+    {"id": "s2", "id_logico": "datos-interes-inmueble", "requirementsToBeShown": [], "questions": [
+        {"id": "a", "questions": "¿Quién tiene llaves? (mínimo 1)", "answers": [
+            {"id": "a0", "text": "la propia persona denunciante", "radio": True, "questions": []},
+            {"id": "a1", "text": "familiares", "radio": True, "questions": [
+                {"id": "a1a", "questions": "¿Cuántos?", "answers": [{"id": "a1a0", "text": "", "radio": False, "questions": []}]}]}]}]},
+]}}
+
+
+def test_relato_fechas_desde_hecho_y_multi():
+    hecho = {"fecha_inicio": "2026-12-07", "hora_inicio": "09:00", "fecha_fin": "2026-12-07", "hora_fin": "20:00"}
+    r = relato.resolve(TPL_ROBO, [
+        {"seccion": "datos-hecho-robo-domicilio", "pregunta": "a", "respuesta": "a0"},
+        {"seccion": "datos-hecho-robo-domicilio", "pregunta": "b", "respuesta": "b0", "texto": "2026-12-07 21:30"},
+        {"seccion": "datos-interes-inmueble", "pregunta": "a", "respuesta": ["a0", "a1"]},
+        {"seccion": "datos-interes-inmueble", "pregunta": "a1a", "respuesta": "a1a0", "texto": "2"},
+    ], hecho=hecho)
+    assert r["errores"] == []
+    a, b = r["secciones"][0]["answers"]
+    assert a["text"] == "el día 07/12/2026 a las 09:00 horas" and a["dateParts"] == {"date": "07/12/2026", "time": "09:00"}
+    assert b["text"] == "a las 21:30 horas del día 07/12/2026"
+    m, n = r["secciones"][1]["answers"]
+    assert m["answerId"] == "a0" and [x["answerId"] for x in m["multiOptions"]] == ["a0", "a1"]
+    assert n["text"] == "2"
+
+
+def test_relato_multi_needs_child_and_input_text():
+    r = relato.resolve(TPL_ROBO, [
+        {"seccion": "datos-hecho-robo-domicilio", "pregunta": "a", "respuesta": "a0"},
+        {"seccion": "datos-hecho-robo-domicilio", "pregunta": "b", "respuesta": "b0"},
+        {"seccion": "datos-interes-inmueble", "pregunta": "a", "respuesta": ["a0", "a1"]},
+    ])
+    msgs = " ".join(e["mensaje"] for e in r["errores"])
+    assert "YYYY-MM-DD HH:MM" in msgs and "a1a" in msgs

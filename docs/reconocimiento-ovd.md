@@ -237,7 +237,7 @@ Solo cliente (sin POST). Listas: `grupo-naturaleza-lugar`, `naturaleza-lugar`, `
 
 ### ¡Contestar la última pregunta genera el borrador!
 No hay botón de confirmación. Al contestar la última pregunta, la web hace en cadena:
-1. `POST /a7t/templates/generate-text` ×6: devuelve los textos legales **firmados por el servidor** (`<!-- SIGNATURE: 1:<sha256> | DATE: ... -->`): `headText` (denuncia-falsa), `finalText` (denuncia-resguardo, archivo-72h, proteccion-datos, recuperacion-efectos…), `dynamicText`; para `es` y `userLang`.
+1. `POST /a7t/templates/generate-text` (en realidad se llama **al terminar cada sección**, no solo al final; no crea nada en el servidor): devuelve los textos legales **firmados por el servidor** (`<!-- SIGNATURE: 1:<sha256> | DATE: ... -->`): `headText` (denuncia-falsa), `finalText` (denuncia-resguardo, archivo-72h, proteccion-datos, recuperacion-efectos…), `dynamicText`; para `es` y `userLang`.
 2. `POST /a7t/complaint-draft` → **202** `{"status":"queued","jobs":{"verifications":{"jobId":"678","pollUrl":"/job-status/678"},"pdf":{"jobId":"679","pollUrl":"/job-status/679"}}}`. Se puede seguir por `GET /job-status/{id}` sin socket.
 3. `GET /a7t/download-pdf/{pdfToken}` y navegación a `/complaint/draft` (visor PDF con "Volver al cuestionario" y "Siguiente" → firma).
 
@@ -247,3 +247,14 @@ No hay botón de confirmación. Al contestar la última pregunta, la web hace en
 - Texto de la web: si no se ratifica en comisaría en **72 horas** desde la tramitación telemática, el sistema la elimina automáticamente; sin firma presencial no tiene validez.
 - Mapa tipo → atributo específico de `diligencia` (bundle): extravio, recuperacion-efectos, hurto → `comparecenciaEspecificaExtravioOSubstraccion`; robo-con-fuerza-* → `comparecenciaEspecificaSubstraccion`; dannos-* → `comparecenciaEspecificaDannos`; vehículos → `comparecenciaEspecificaVehiculo`; estafa-bancaria → `comparecenciaEspecificaFraudeInformatico`; permiso-menores → `autorizacionMenor`.
 - `generate-text` cuerpo: `{headerTemplate, activeSection, idActiveSection, answersPicked, globalVars, externalData, language}`; devuelve `generateTextsByLang`. Cabecera/pie = textos ordenados por `rank`, unidos con `</br> `. El relato es HTML `<header class="wig-header">…</header><section class="wig-section" …>…</section><footer class="wig-footer">…</footer>`.
+
+
+## 10. Robo con fuerza en domicilio (2026-12-09, datos de prueba, sin borrador)
+- Recorrido completo hasta la pregunta del seguro (última, no contestada). Ningún `complaint-draft`; `draftNavigation.draftGenerated` siguió en false.
+- `tipoDiligencia` C2, `asunto` "Robo con fuerza en domicilio", atributo `comparecenciaEspecificaSubstraccion` = `{denunciante, hecho, objetos, autores: []}` con la misma forma que extravío. En la raíz de la diligencia: `hasKnownAuthor`, `hasSuspectData`, `hasWitnessData`, `witnessProvidesInfo`, `hasInspOcular` (true en la prueba), `hasSurveillanceCameras`.
+- El paso de cuándo y dónde solo pide el lugar (Viviendas → Chalet/Piso/Piso turístico/Otra; piso = `naturalezaLugar` 502). Las fechas salen del cuestionario: respuestas con `type` `date-time-start-complaint` (→ `fechaHoraInicio`, texto "el día DD/MM/YYYY a las HH:MM horas") y `date-time-time-first-end-complaint` (→ `fechaHoraFin`, "a las HH:MM horas del día DD/MM/YYYY"); en el backup llevan `dateParts {date, time}`.
+- Secciones: calidad del denunciante, datos del hecho, actuación policial, inspección ocular, medidas de seguridad, datos de interés, documentos/teléfonos/tarjetas, otros objetos, adjuntos, testigos, sospecha o conoce al autor, compañía aseguradora (última).
+- Selección múltiple (quién tiene llaves): `answerId` = primera elegida y `multiOptions[] {answerId, text, textPrimaryLang, requirementsSet}`.
+- Campo de escribir (nº de autores vistos; datos identificativos del autor): respuesta con `text` vacío y no radio; el backup guarda lo escrito en `text`.
+- Joyas (listas `joyas`, `materiales`): `{tipoJoya: "02JA00", marca, modelo, valor: 100, inscripcion1, inscripcion2, material, color, peso, descripcion, ubicacion, aportaValoracion: "SI", idTempData, _modalMetadata}`.
+- Otras listas vistas: `objetos-numerados` (04TTM0 = teléfono móvil, 04ITB0 = tablet, 04IPCP = portátil…), `fabricantes-telefonos`, `entidades-bancarias`, `tipos-tarjetas-bancarias`, `documentos-expedidos` (D, R, C, M, E, P, X).

@@ -12,12 +12,23 @@ El agente contesta las preguntas de `denuncias cuestionario <tipo>` y las guarda
 plantilla. Las respuestas de texto libre (`redaction`) llevan `texto`; las de lista (`list`), la
 `clave` elegida de `denuncias opciones <lista>`.
 
+Otros tipos de respuesta (vistos en robo con fuerza):
+
+- Fecha y hora (`type` empieza por `date-time`): `texto` con "YYYY-MM-DD HH:MM". Si falta, se usa la
+  fecha del expediente (`hecho.fecha_inicio`/`hora_inicio` para la de inicio, `fecha_fin`/`hora_fin`
+  para la de descubrimiento).
+- Campo de escribir sin opciones (respuesta con `text` vacío y no `radio`, p. ej. "¿Cuántas personas
+  autoras llegó a ver?"): `texto` con lo que se escribiría (un número, una descripción...).
+- Selección múltiple ("Seleccione todas las opciones que correspondan"): `respuesta` puede ser una
+  lista de ids, p. ej. `["a0", "a2"]`.
+
 Este módulo comprueba las respuestas contra la plantilla en vivo y las convierte al formato que la
 web guarda (`assistext_answers_backup`) y envía a `/a7t/templates/generate-text` (`answersPicked`).
 """
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any
 
@@ -55,7 +66,44 @@ def _find_section(sections: list[dict], key: str) -> tuple[int, dict] | None:
     return None
 
 
-def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es") -> dict:
+def _es_fecha(a: dict) -> bool:
+    return str(a.get("type") or "").startswith("date-time")
+
+
+def _es_fin(a: dict) -> bool:
+    return "end" in str(a.get("type") or "")
+
+
+def _es_campo(a: dict) -> bool:
+    """Respuesta sin opción que elegir: la web muestra un campo para escribir."""
+    return (not a.get("radio") and not str(a.get("text") or "").strip() and a.get("redaction") is None
+            and not a.get("list") and not _es_fecha(a) and not a.get("objectSidenpol")
+            and not a.get("calidadDenunciante") and not a.get("filiation"))
+
+
+def _fecha_texto(a: dict, valor: str, hecho: dict) -> tuple[str, dict | None, str | None]:
+    """→ (texto, dateParts, error)."""
+    v = valor.strip()
+    if not v:
+        f, h = ((hecho.get("fecha_fin"), hecho.get("hora_fin")) if _es_fin(a)
+                else (hecho.get("fecha_inicio"), hecho.get("hora_inicio")))
+        v = f"{f or ''} {h or ''}".strip()
+    m = _FECHA.match(v)
+    if not m:
+        return "", None, "Fecha y hora: pon `texto` como 'YYYY-MM-DD HH:MM' (o rellena las fechas de `hecho`)."
+    y, mo, d, hh, mi = m.groups()
+    fecha, hora = f"{d}/{mo}/{y}", f"{hh}:{mi or '00'}"
+    if _es_fin(a):
+        txt = f"a las {hora} horas del día {fecha}"
+    else:
+        txt = f"el día {fecha} a las {hora} horas"
+    return txt, {"date": fecha, "time": hora}, None
+
+
+_FECHA = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):?(\d{2})?$")
+
+
+def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict | None = None) -> dict:
     """Valida las respuestas y devuelve {secciones: [...], errores: [...], avisos: [...]}."""
     sections = _sections(tpl, lang)
     errores: list[dict] = []
@@ -82,14 +130,30 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es") -> dict:
             continue
         qnode, path, level = q
         answers = qnode.get("answers") or []
-        ai = next((i for i, a in enumerate(answers) if a.get("id") == r.get("respuesta")), None)
-        if ai is None:
-            errores.append({"campo": campo, "mensaje": f"Respuesta '{r.get('respuesta')}' no es válida para '{qnode.get('id')}'.",
+        pedidas = r.get("respuesta")
+        multi = isinstance(pedidas, list)
+        ids = [str(x) for x in pedidas] if multi else [str(pedidas)]
+        if multi and not ids:
+            errores.append({"campo": campo, "mensaje": "La lista de respuestas está vacía (mínimo 1)."})
+            continue
+        pos = [next((i for i, a in enumerate(answers) if a.get("id") == x), None) for x in ids]
+        if None in pos:
+            malo = ids[pos.index(None)]
+            errores.append({"campo": campo, "mensaje": f"Respuesta '{malo}' no es válida para '{qnode.get('id')}'.",
                             "validas": [{"id": a.get("id"), "texto": a.get("text") or a.get("list") or ""} for a in answers]})
             continue
+        ai = pos[0]
         a = answers[ai]
         texto_libre = str(r.get("texto", "")).strip()
-        if a.get("redaction") is not None:
+        date_parts = None
+        if multi and len(ids) > 1 and any(not answers[i].get("radio") for i in pos):
+            errores.append({"campo": campo, "mensaje": "Solo las preguntas de opciones admiten varias respuestas."})
+            continue
+        if _es_fecha(a):
+            text, date_parts, e = _fecha_texto(a, texto_libre, hecho or {})
+            if e:
+                errores.append({"campo": f"{campo}.texto", "mensaje": e})
+        elif a.get("redaction") is not None:
             if not texto_libre:
                 errores.append({"campo": f"{campo}.texto", "mensaje": "Esta respuesta es de texto libre: falta `texto`."})
             text = (a.get("beforeText") or "") + texto_libre
@@ -97,24 +161,37 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es") -> dict:
             if not texto_libre:
                 errores.append({"campo": f"{campo}.texto", "mensaje": f"Elige una clave de `denuncias opciones {a['list']}`."})
             text = texto_libre
+        elif _es_campo(a):
+            if not texto_libre:
+                errores.append({"campo": f"{campo}.texto",
+                                "mensaje": f"'{qnode.get('questions', '')}' se contesta escribiendo: falta `texto`."})
+            text = texto_libre
         else:
             text = a.get("value") or a.get("text") or ""
-        if a.get("objectSidenpol") or a.get("calidadDenunciante"):
+        if a.get("objectSidenpol") or a.get("calidadDenunciante") or a.get("filiation"):
             avisos.append({"campo": campo, "mensaje": "Esta respuesta abre un formulario de la web (objetos o "
                                                      "personas); sus datos salen del expediente."})
         st = por_seccion.setdefault(si, {"sectionId": sec.get("id"), "sectionIndex": si,
                                          "sectionTitle": sec.get("title", ""), "id_logico": sec.get("id_logico"),
                                          "answers": [], "hints": [], "review": [], "_picked": set()})
-        st["answers"].append({
+        ans = {
             "sectionIndex": si, "sectionId": sec.get("id"), "questionId": qnode.get("id"),
             "indexArray": path + [ai], "levelTree": level, "answerId": a.get("id"),
             "text": text, "textPrimaryLang": text, "isRadio": bool(a.get("radio")),
             "requirementsSet": [], "varsSet": [], "timestamp": now + n,
-        })
+        }
+        if multi:
+            ans["multiOptions"] = [{"answerId": answers[i].get("id"),
+                                    "text": answers[i].get("value") or answers[i].get("text") or "",
+                                    "textPrimaryLang": answers[i].get("value") or answers[i].get("text") or "",
+                                    "requirementsSet": []} for i in pos]
+        if date_parts:
+            ans["dateParts"] = date_parts
+        st["answers"].append(ans)
         st["hints"].append(a.get("hint", ""))
         st["review"].append({"question": qnode.get("questions", ""), "answer": a.get("text") or text,
                              "questionId": qnode.get("id")})
-        st["_picked"].add(a.get("id"))
+        st["_picked"].update(answers[i].get("id") for i in pos)
 
     # Preguntas hijas sin contestar de una respuesta elegida.
     for si, st in por_seccion.items():
@@ -122,8 +199,9 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es") -> dict:
         answered = {x["questionId"] for x in st["answers"]}
         for x in st["answers"]:
             qnode = idx[x["questionId"]][0]
-            a = next(a for a in qnode.get("answers") or [] if a.get("id") == x["answerId"])
-            for sub in a.get("questions") or []:
+            elegidas = [m["answerId"] for m in x.get("multiOptions") or []] or [x["answerId"]]
+            subs = [sub for a in qnode.get("answers") or [] if a.get("id") in elegidas for sub in a.get("questions") or []]
+            for sub in subs:
                 if sub.get("id") not in answered:
                     errores.append({"campo": "relato.respuestas_cuestionario",
                                     "mensaje": f"Falta contestar '{sub.get('id')}' ({sub.get('questions', '')}) "

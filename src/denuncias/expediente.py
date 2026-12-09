@@ -27,9 +27,13 @@ HECHO = {
     "fecha_inicio": "", "hora_inicio": "", "fecha_fin": "", "hora_fin": "", "lugar": dict(DIRECCION),
     "naturaleza_lugar": "", "localizacion": "", "lugar_percatado": "",
 }
+# Solo robo con fuerza: banderas que la web pide en el cuestionario (ver diligencia.INDICADORES).
+INDICADORES = {"inspeccion_ocular": True, "camaras_vigilancia": False, "testigos": False,
+               "testigos_aportan_datos": False}
 
-OBJETO = {"categoria": "", "cantidad": 1, "descripcion": "", "marca": "", "modelo": "", "numero_serie": "", "imei": "",
-          "documento_numero": "", "color": "", "valor_eur": None, "asegurado": None, "aseguradora": ""}
+OBJETO = {"tipo": "", "categoria": "", "cantidad": 1, "descripcion": "", "marca": "", "modelo": "", "numero_serie": "", "imei": "",
+          "documento_numero": "", "color": "", "material": "", "peso": "", "inscripcion": "", "valor_eur": None, "asegurado": None,
+          "aseguradora": ""}
 
 VEHICULO = {"tipo": "", "matricula": "", "pais": "ES", "marca": "", "modelo": "", "color": "", "num_bastidor": "",
             "combustible": "", "aseguradora": "", "modalidad_seguro": "", "llaves_sustraidas": None,
@@ -59,6 +63,8 @@ def skeleton(tipo: catalog.Tipo) -> dict:
         "denunciante": json.loads(json.dumps(DENUNCIANTE)),
         "hecho": json.loads(json.dumps(HECHO)),
     }
+    if tipo.id.startswith("robo-con-fuerza"):
+        exp["hecho"]["indicadores"] = dict(INDICADORES)
     for b in tipo.bloques:
         exp[b] = json.loads(json.dumps(BLOQUES[b]))
     exp["relato"] = {"texto": "", "respuestas_cuestionario": []}
