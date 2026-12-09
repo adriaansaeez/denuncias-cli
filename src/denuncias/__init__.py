@@ -1,5 +1,5 @@
 """denuncias-cli: CLI JSON para la Oficina Virtual de Denuncias de la Policía Nacional."""
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 BASE_URL = "https://denuncias.policia.es"
 API = BASE_URL + "/api/v0"

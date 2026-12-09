@@ -55,7 +55,10 @@ Todo lo que imprime en stdout es JSON.
    `valor_eur`; la pregunta "Indique los elementos exteriores" va sin `texto`. En robo con
    fuerza rellena `hecho.indicadores` según lo contestado (inspección ocular, cámaras, testigos). En robo de
    vehículo, `vehiculo.tipo` de `denuncias opciones vehiculos`, `marca` de `marcas-vehiculo`, `color` de
-   `colores` y `combustible` (gasolina, gasoil, hibrido, hibridoEnchufable, electrico, gnc, gnl, glp, hidrogeno). En daños
+   `colores` y `combustible` (gasolina, gasoil, hibrido, hibridoEnchufable, electrico, gnc, gnl, glp, hidrogeno). En
+   bicicleta/VMP (`vehiculo-robo-movilidad-personal`): `vehiculo.tipo: "patinete"` (bicicleta, scooter, monociclo,
+   segway y hoverboard aún salen con código 9), `marca` de `marcas-vehiculo`, `modelo` (obligatorio), `color`
+   opcional, `num_bastidor` o `num_serie_bateria` (al menos uno) y `potencia_w` opcional; sin matrícula. En daños
    en inmueble, `dannos` es una lista de `{objeto, tipo_danno, ubicacion, valoracion_eur}` (uno por daño; sin valoración
    se deja `null`); la pregunta de "relación de daños" se contesta sin `texto` y el CLI escribe la lista como la web. En cargos bancarios,
    `cargos` es una lista de `{fecha, importe_eur, concepto, comercio, localidad, pais, cobrado}` (en euros); la

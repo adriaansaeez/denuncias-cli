@@ -678,3 +678,33 @@ def test_exterior_piezas_como_la_web():
     e["objetos"] = [dict(expediente.OBJETO, tipo="pieza", categoria="volante")]
     with pytest.raises(ValidationFailed):
         diligencia.build(e, lookup)
+
+
+LISTAS[("marcas-vehiculo", None)].append({"clave": "00007A", "valor": "XIAOMI"})
+
+
+def test_vmp_patinete_como_la_web():
+    e = exp_listo()
+    e["tipo"] = "vehiculo-robo-movilidad-personal"
+    e["objetos"] = [dict(expediente.OBJETO)]
+    e["vehiculo"] = dict(expediente.VEHICULO, tipo="Patinete eléctrico", marca="xiaomi", modelo="Mi Scooter Pro 2",
+                         color="negro", num_bastidor="test0000", potencia_w=250)
+    assert not any(x["campo"].startswith(("objetos", "vehiculo")) for x in expediente.validate(e)["errores"])
+    d = diligencia.build(e, lookup)
+    assert d["tipoDiligencia"] == "V0" and d["asunto"] == "Robo/Hurto de uso de vehículo"
+    esp = d["comparecenciaEspecificaVehiculo"]
+    assert list(esp) == ["denunciante", "hecho", "vehiculo", "objetos", "autores"]
+    assert esp["vehiculo"] == {
+        "color": "NE", "combustible": "2", "tipoVmpDetalle": "patinete", "marca": "00007A",
+        "modelo": "XIAOMI Mi Scooter Pro 2", "numBastidor": "TEST0000", "pais": "109", "tipo": "09V110",
+        "numSerieBateria": "", "tipoBicicleta": "", "modalidadBicicleta": "", "esElectrico": "", "tallaCuadro": "",
+        "tamanoNeumatico": "", "transmision": "", "tipoFrenos": "", "tipoManillar": "", "tipoPedales": "",
+        "tipoSillin": "", "sistemaElectrico": "", "ubicacionMotor": "", "potenciaMotor": "250",
+        "capacidadBateria": "", "capacidadBateriaUnidad": ""}
+    assert "hasKnownAuthor" not in d and d["hasSurveillanceCameras"] is False and d["hasWitnessData"] is False
+    e["vehiculo"]["num_bastidor"] = ""
+    assert any(x["campo"] == "vehiculo.num_bastidor" for x in expediente.validate(e)["errores"])
+    e["vehiculo"].update(num_bastidor="X1", tipo="bicicleta")
+    from denuncias.errors import NotCalibrated
+    with pytest.raises(NotCalibrated):
+        diligencia.build(e, lookup)

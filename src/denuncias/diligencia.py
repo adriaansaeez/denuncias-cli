@@ -52,13 +52,15 @@ ASUNTO = {"robo-con-fuerza-domicilio": "Robo con fuerza en domicilio",
           "estafa-bancaria": "Cargos bancarios no autorizados",
           "dannos-vehiculo": "Daños intencionados en vehículo",
           "robo-vehiculo-interior": "Robo en interior de vehículo",
-          "robo-vehiculo-exterior": "Hurto en exterior de vehículo"}
+          "robo-vehiculo-exterior": "Hurto en exterior de vehículo",
+          "vehiculo-robo-movilidad-personal": "Robo/Hurto de uso de vehículo"}
 # Familias cuya forma se ha comprobado en real.
 CALIBRADAS = {"comparecenciaEspecificaExtravioOSubstraccion", "comparecenciaEspecificaSubstraccion",
               "comparecenciaEspecificaVehiculo", "comparecenciaEspecificaDannos",
               "comparecenciaEspecificaFraudeInformatico"}
 # Familias donde solo algunos tipos están comprobados (los demás de la familia pueden cambiar).
-SOLO_TIPOS = {"comparecenciaEspecificaVehiculo": {"robo-de-vehiculo", "robo-vehiculo-interior", "robo-vehiculo-exterior"},
+SOLO_TIPOS = {"comparecenciaEspecificaVehiculo": {"robo-de-vehiculo", "robo-vehiculo-interior", "robo-vehiculo-exterior",
+                                                     "vehiculo-robo-movilidad-personal"},
               "comparecenciaEspecificaDannos": {"dannos-inmueble", "dannos-vehiculo"}}
 # Combustible: la web guarda un código (0 gasolina, 1 gasóleo, 2 otros) y el detalle.
 COMBUSTIBLES = {"gasolina": "0", "gasoil": "1", "gasoleo": "1", "diesel": "1", "hibrido": "2",
@@ -72,6 +74,14 @@ INDICADORES = {
 }
 
 ESPANA = "109"
+# VMP (visto en real 2026-12-09 con un patinete): `tipo` de la lista `vehiculos-movilidad-personal`
+# (09V100 bicicleta, 09V110 el resto) y `tipoVmpDetalle` con el tipo elegido. Solo el patinete está comprobado;
+# la bicicleta pide más campos (tipo, modalidad, eléctrica...) que aún no se han visto en real.
+VMP_TIPO = {"patinete": "09V110"}
+VMP_SIN_COMPROBAR = {"bicicleta", "scooter", "monociclo", "segway", "hoverboard"}
+VMP_CAMPOS_VACIOS = ("numSerieBateria", "tipoBicicleta", "modalidadBicicleta", "esElectrico", "tallaCuadro",
+                     "tamanoNeumatico", "transmision", "tipoFrenos", "tipoManillar", "tipoPedales", "tipoSillin",
+                     "sistemaElectrico", "ubicacionMotor", "potenciaMotor", "capacidadBateria", "capacidadBateriaUnidad")
 # Códigos de objeto que pone la web en `otros` para tarjeta de pago y teléfono móvil (vistos en real).
 CODIGO_TARJETA = "1016"
 CODIGO_MOVIL = "1330"
@@ -371,7 +381,8 @@ def build(exp: dict, lookup: Lookup) -> dict:
            "objetos": objetos(exp.get("objetos") or [], cod),
            "autores": []}
     if attr == "comparecenciaEspecificaVehiculo":
-        v = vehiculo(exp.get("vehiculo") or {}, cod)
+        vmp = tipo.id == "vehiculo-robo-movilidad-personal"
+        v = vehiculo_vmp(exp.get("vehiculo") or {}, cod) if vmp else vehiculo(exp.get("vehiculo") or {}, cod)
         if tipo.id == "robo-vehiculo-interior":
             # Visto en real: sin llaves ni placas; `documentos` lo pone el cuestionario ("V" o "").
             v = {k: x for k, x in v.items() if k not in ("llaves", "placas")}
@@ -394,7 +405,12 @@ def build(exp: dict, lookup: Lookup) -> dict:
         dil.update(indicadores(exp))
     elif attr in ("comparecenciaEspecificaVehiculo", "comparecenciaEspecificaDannos"):
         ind = indicadores(exp)
-        dil.update({k: ind[k] for k in ("hasKnownAuthor", "hasSuspectData", "hasWitnessData", "hasSurveillanceCameras")})
+        if tipo.id == "vehiculo-robo-movilidad-personal":
+            # Visto en real: sin sección de autores, así que la web no pone hasKnownAuthor/hasSuspectData.
+            dil.update({k: ind[k] for k in ("hasWitnessData", "hasSurveillanceCameras")})
+        else:
+            dil.update({k: ind[k] for k in ("hasKnownAuthor", "hasSuspectData", "hasWitnessData",
+                                            "hasSurveillanceCameras")})
         if tipo.id == "dannos-vehiculo":
             # Visto en real: en daños el vehículo va en la raíz como `vehiculoOvd`, sin documentos/llaves/placas.
             v = vehiculo(exp.get("vehiculo") or {}, cod)
@@ -478,6 +494,29 @@ def vehiculo(v: dict, cod: Codigos) -> dict:
         "pais": pais,
         "tipo": cod.codigo("vehiculo.tipo", "vehiculos", v.get("tipo")),
     }
+
+
+def vehiculo_vmp(v: dict, cod: Codigos) -> dict:
+    """Bicicleta o VMP como lo guarda la web (`/complaint/fill/personal-mobility-vehicle`)."""
+    t = _norm(v.get("tipo")).replace(" electrico", "").replace(" ", "")
+    if t in VMP_SIN_COMPROBAR or t not in VMP_TIPO:
+        raise NotCalibrated(
+            f"VMP de tipo '{v.get('tipo')}': aún no comprobado en real (solo 'patinete').",
+            hint="Presenta este tipo en la web con `denuncias abrir`.",
+            details={"tipo_vmp": v.get("tipo"), "comprobados": sorted(VMP_TIPO), "sin_comprobar": sorted(VMP_SIN_COMPROBAR)})
+    marca = cod.codigo("vehiculo.marca", "marcas-vehiculo", v.get("marca"))
+    nombre_marca = (cod.literal("marcas-vehiculo", marca) or str(v.get("marca", ""))).upper()
+    modelo = str(v.get("modelo", "")).strip()
+    out = {"color": cod.codigo("vehiculo.color", "colores", v.get("color"), obligatorio=False),
+           "combustible": "2", "tipoVmpDetalle": t, "marca": marca,
+           # La web antepone el nombre de la marca al modelo.
+           "modelo": f"{nombre_marca} {modelo}".strip(),
+           "numBastidor": str(v.get("num_bastidor", "")).upper(), "pais": ESPANA, "tipo": VMP_TIPO[t]}
+    out.update({k: "" for k in VMP_CAMPOS_VACIOS})
+    out["numSerieBateria"] = str(v.get("num_serie_bateria", "")).upper()
+    pot = v.get("potencia_w")
+    out["potenciaMotor"] = "" if pot in (None, "") else f"{float(pot):g}"
+    return out
 
 
 def formulario(dil: dict, nombre: str) -> dict | None:

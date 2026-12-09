@@ -43,7 +43,9 @@ TIPOS_OBJETO = {"", "otro", "otros", "joya", "joyas", "tarjeta", "movil", "móvi
 
 VEHICULO = {"tipo": "", "matricula": "", "pais": "ES", "marca": "", "modelo": "", "color": "", "num_bastidor": "",
             "combustible": "", "aseguradora": "", "modalidad_seguro": "", "llaves_sustraidas": None,
-            "documentos_sustraidos": None, "placas_sustraidas": None, "caracteristicas": "", "observaciones": ""}
+            "documentos_sustraidos": None, "placas_sustraidas": None, "caracteristicas": "", "observaciones": "",
+            # Solo bicicleta/VMP: `tipo` = patinete (bicicleta, scooter, monociclo, segway, hoverboard aún sin comprobar).
+            "num_serie_bateria": "", "potencia_w": None}
 
 # Un registro por daño, como la lista de la web ("Relación de daños apreciados").
 DANNO = {"objeto": "", "tipo_danno": "", "ubicacion": "", "valoracion_eur": None}
@@ -88,7 +90,7 @@ def objeto_vacio(o: dict) -> bool:
 
 # Tipos donde los objetos son opcionales (p. ej. solo si había algo dentro del vehículo).
 OBJETOS_OPCIONALES = {"robo-de-vehiculo", "vehiculo-apropiacion-indebida", "recuperacion-vehiculo",
-                      "robo-vehiculo-interior"}
+                      "robo-vehiculo-interior", "vehiculo-robo-movilidad-personal"}
 
 
 
@@ -251,6 +253,11 @@ def validate(exp: dict, *, for_submit: bool = False, today: dt.date | None = Non
         for f in need:
             if not str(v.get(f, "")).strip():
                 err(f"vehiculo.{f}", "Obligatorio.")
+        if tipo.id == "vehiculo-robo-movilidad-personal":
+            if not str(v.get("tipo", "")).strip():
+                err("vehiculo.tipo", "Obligatorio: patinete (bicicleta, scooter, monociclo, segway y hoverboard aún sin comprobar).")
+            if not str(v.get("num_bastidor", "")).strip() and not str(v.get("num_serie_bateria", "")).strip():
+                err("vehiculo.num_bastidor", "La web pide el número de serie/bastidor o el de la batería (al menos uno).")
     if "dannos" in tipo.bloques:
         dn = exp.get("dannos")
         if not isinstance(dn, list):
