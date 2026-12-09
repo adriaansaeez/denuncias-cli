@@ -21,7 +21,7 @@
     .p-pin { text-align: center; font-size: 30px; color: #6b7280; }
     .p-pin .a { width: 180px; height: 180px; border-radius: 50%; background: #eef2f8; display: flex; align-items: center; justify-content: center; font-size: 110px; margin-bottom: 16px; }
     .p-pin .a.ins { border-radius: 46px; background: #fff; border: 3px solid #e5e7eb; }
-    .p-ilogo { font-family: "EB Garamond", "Playfair Display", serif; font-weight: 500; color: #111; font-size: 140px; line-height: 1; }
+    .p-ilogo { height: 136px; width: auto; display: block; }
     .p-pin b { color: #111; font-weight: 600; } .p-pin b::before { content: ""; display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: #dc0000; margin-right: 10px; vertical-align: 4px; }
     .p-ilist { position: absolute; left: 0; right: 0; top: 600px; }
     .p-ir { position: relative; display: flex; align-items: center; gap: 28px; padding: 26px 50px 26px 70px; }
@@ -34,7 +34,7 @@
     /* chat */
     .p-chead { position: absolute; left: 0; right: 0; top: 0; height: 270px; background: rgba(255,255,255,.96); z-index: 8; border-bottom: 2px solid #f0f1f4; }
     .p-chead .av { position: absolute; left: 375px; top: 120px; width: 110px; height: 110px; border-radius: 30px; border: 3px solid #e5e7eb; display: flex; align-items: center; justify-content: center; }
-    .p-chead .av .p-ilogo { font-size: 84px; }
+    .p-chead .av .p-ilogo { height: 82px; }
     .p-chead .nm { position: absolute; left: 0; right: 0; top: 232px; text-align: center; font-size: 26px; color: #111; }
     .p-back { position: absolute; left: 50px; top: 150px; width: 34px; height: 34px; border-left: 6px solid #002855; border-bottom: 6px solid #002855; transform: rotate(45deg); }
     #p-vp { position: absolute; left: 0; right: 0; top: 270px; height: 1496px; overflow: hidden; }
@@ -95,7 +95,7 @@
         <div id="p-frame"></div>
         <div id="p-screen">
           <div class="p-status"><span class="t">9:41</span><span class="r"><i style="height:16px"></i><i style="height:22px"></i><i style="height:28px"></i><i style="height:34px"></i><span class="p-batt"></span></span></div>
-          <div class="p-chead"><div class="p-back"></div><div class="av"><div class='p-ilogo'>I</div></div><div class="nm">Instinct ›</div></div>
+          <div class="p-chead"><div class="p-back"></div><div class="av"><img class='p-ilogo' src='assets/logos/instinct.png' alt=''></div><div class="nm">Instinct ›</div></div>
           <div id="p-vp"><div id="p-shift"><div id="p-stack">
 <div id='p-m1' class='p-b p-out' style='top:0px;height:156px'>me han robado la cartera<br>en el metro 😞</div>
 <div id='p-k1' class='p-chip' style='top:176px;height:66px'><div id='p-k1-a' class='p-chip-in'><span class='p-glyph'>&gt;_</span><span class='p-cs'>Consultando denuncias-cli…</span><i class='p-spin' id='p-k1-sp'></i></div><div id='p-k1-b' class='p-chip-in p-chip-done'><span class='p-glyph'>&gt;_</span><span class='p-cn'>denuncias-cli</span><span class='p-cc'>triage</span><i class='p-ok'>✓</i></div></div>
@@ -129,7 +129,7 @@
             <div class="p-ihead"><span class="p-edit">Editar</span><div class="p-ttl">Mensajes</div><span class="p-filt"></span></div>
             <div class="p-pins">
               <div class="p-pin"><div class="a">👩🏽‍🦱</div>Lucía</div>
-              <div class="p-pin"><div class="a ins"><div class='p-ilogo'>I</div></div><b>Instinct</b></div>
+              <div class="p-pin"><div class="a ins"><img class='p-ilogo' src='assets/logos/instinct.png' alt=''></div><b>Instinct</b></div>
               <div class="p-pin"><div class="a">👦🏻</div>Hugo</div>
             </div>
             <div class="p-ilist"><div class='p-ir'><i class=p-dot></i><div class='p-ia'>👩🏽</div><div class='p-it'><div class='p-in1'><b>Mamá</b><span>ahora</span></div><div class='p-in2'>¿vienes el domingo a comer?</div></div></div><div class='p-ir'><div class='p-ia'>👨🏻</div><div class='p-it'><div class='p-in1'><b>Hugo</b><span>9:12</span></div><div class='p-in2'>te paso el Bizum ahora</div></div></div><div class='p-ir'><div class='p-ia'>👩🏼‍🦱</div><div class='p-it'><div class='p-in1'><b>Ana</b><span>ayer</span></div><div class='p-in2'>jajaja vale, mañana te cuento</div></div></div><div class='p-ir'><div class='p-ia'>👵🏻</div><div class='p-it'><div class='p-in1'><b>Abuela</b><span>lunes</span></div><div class='p-in2'>📷 Foto</div></div></div></div>
