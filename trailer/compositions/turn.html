@@ -1,0 +1,19 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; background: #002855; overflow: hidden; font-family: "Open Sans", sans-serif; }
+    #t-white { position: absolute; inset: 0; background: #eef1f5; }
+    #t-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+    #t-bubble { background: #fff; border-radius: 48px 48px 48px 12px; padding: 48px 72px; font-size: 104px; font-weight: 700; color: #002855; letter-spacing: -.02em; box-shadow: 0 30px 80px rgba(0,40,85,.18); }
+  </style>
+  <div id="root" data-composition-id="turn" data-width="1920" data-height="1080">
+    <div id="t-white" class="clip" data-start="0" data-duration="1.5" data-track-index="0"></div>
+    <div id="t-text" class="clip" data-start="0" data-duration="1.5" data-track-index="1"><div id="t-bubble">Cuéntaselo a tu agente.</div></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#t-white", { yPercent: 100 }, { yPercent: 0, duration: 0.35, ease: "power4.out" }, 0);
+    tl.fromTo("#t-bubble", { scale: 0.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.4, ease: "back.out(1.6)" }, 0.15);
+    tl.to("#t-bubble", { scale: 0.42, x: -420, y: -380, opacity: 0, duration: 0.35, ease: "power3.in" }, 1.15);
+    window.__timelines["turn"] = tl;
+  </script>
+</template>

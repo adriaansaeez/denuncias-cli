@@ -1,0 +1,29 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; background: #02001f; overflow: hidden; font-family: "Open Sans", sans-serif; }
+    #i-box { position: absolute; left: 110px; right: 110px; top: 250px; font-family: "JetBrains Mono", monospace; }
+    #i-cmd { font-size: 40px; color: #fff; white-space: nowrap; }
+    #i-cmd .p { color: #ffd400; }
+    #i-type { display: inline-block; }
+    #i-out { margin-top: 30px; font-size: 34px; color: #8f9bb3; white-space: nowrap; }
+    #i-out em { font-style: normal; color: #3ddc84; }
+    #i-claim { position: absolute; left: 110px; right: 110px; top: 560px; color: #fff; font-size: 96px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; }
+    #i-claim u { text-decoration: none; background: linear-gradient(#ffd400,#ffd400) 0 92%/100% 14px no-repeat; }
+  </style>
+  <div id="root" data-composition-id="install" data-width="1920" data-height="1080">
+    <div id="i-all" class="clip" data-start="0" data-duration="4" data-track-index="0">
+      <div id="i-box">
+        <div id="i-cmd"><span class="p">$</span> <span id="i-type">uv tool install git+https://github.com/adriaansaeez/denuncias-cli</span></div>
+        <div id="i-out"><em>Installed 1 executable:</em> denuncias</div>
+      </div>
+      <div id="i-claim">Con instalar el CLI,<br>tu agente <u>ya sabe qué hacer</u>.</div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#i-type", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: 1.1, ease: "steps(64)" }, 0.1);
+    tl.fromTo("#i-out", { opacity: 0 }, { opacity: 1, duration: 0.05 }, 1.45);
+    tl.fromTo("#i-claim", { y: 50, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4, ease: "power3.out" }, 1.75);
+    window.__timelines["install"] = tl;
+  </script>
+</template>

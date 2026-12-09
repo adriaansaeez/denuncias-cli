@@ -1,0 +1,43 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; background: #002855; overflow: hidden; font-family: "Open Sans", sans-serif; }
+    .a-shot { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+    .a-bub { width: 560px; height: 560px; border-radius: 140px 140px 140px 36px; background: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 40px 100px rgba(0,0,20,.35); }
+    .a-logo { width: 300px; height: 300px; border-radius: 50%; border: 6px dashed #9aa3b0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #5b6472; font-size: 30px; font-weight: 700; text-align: center; line-height: 1.3; }
+    .a-logo small { font-size: 24px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #9aa3b0; }
+    #a-row { display: flex; gap: 56px; }
+    #a-row .a-bub { width: 300px; height: 300px; border-radius: 80px 80px 80px 22px; }
+    #a-row .a-logo { width: 170px; height: 170px; font-size: 22px; border-width: 4px; }
+    #a-row .a-logo small { font-size: 16px; }
+    #a-all { flex-direction: column; gap: 90px; }
+    #a-line { color: #fff; font-size: 84px; font-weight: 700; letter-spacing: -.02em; }
+    #a-line u { text-decoration: none; background: linear-gradient(#ffd400,#ffd400) 0 92%/100% 12px no-repeat; }
+    .a-ins { border: none; font-family: "EB Garamond", serif; font-weight: 500; font-size: 260px; color: #111; }
+    #a-row .a-ins { font-size: 150px; }
+  </style>
+  <div id="root" data-composition-id="agents" data-width="1920" data-height="1080">
+    <div id="a1" class="a-shot clip" data-start="0" data-duration="0.8" data-track-index="0"><div id="a1b" class="a-bub"><div class="a-logo a-ins">I</div></div></div>
+    <div id="a2" class="a-shot clip" data-start="0.8" data-duration="0.8" data-track-index="0"><div id="a2b" class="a-bub"><div class="a-logo"><small>logo</small>ChatGPT</div></div></div>
+    <div id="a3" class="a-shot clip" data-start="1.6" data-duration="0.8" data-track-index="0"><div id="a3b" class="a-bub"><div class="a-logo"><small>logo</small>Muse</div></div></div>
+    <div id="a4" class="a-shot clip" data-start="2.4" data-duration="0.8" data-track-index="0"><div id="a4b" class="a-bub"><div class="a-logo"><small>logo</small>Grok</div></div></div>
+    <div id="a-all" class="a-shot clip" data-start="3.2" data-duration="2.8" data-track-index="0">
+      <div id="a-row">
+        <div class="a-bub"><div class="a-logo a-ins">I</div></div>
+        <div class="a-bub"><div class="a-logo"><small>logo</small>ChatGPT</div></div>
+        <div class="a-bub"><div class="a-logo"><small>logo</small>Muse</div></div>
+        <div class="a-bub"><div class="a-logo"><small>logo</small>Grok</div></div>
+      </div>
+      <div id="a-line">Desde el chat que <u>ya usas</u>.</div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    ["#a1b","#a2b","#a3b","#a4b"].forEach((s,i) => {
+      tl.fromTo(s, { scale: 0.5, rotation: i % 2 ? 6 : -6 }, { scale: 1, rotation: 0, duration: 0.3, ease: "back.out(2)" }, i * 0.8);
+      tl.fromTo(s, { y: 0 }, { y: -20, duration: 0.5, ease: "none" }, i * 0.8 + 0.3);
+    });
+    tl.fromTo("#a-row .a-bub", { y: 120, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: "back.out(1.6)", stagger: 0.08 }, 3.2);
+    tl.fromTo("#a-line", { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35, ease: "power3.out" }, 3.75);
+    window.__timelines["agents"] = tl;
+  </script>
+</template>

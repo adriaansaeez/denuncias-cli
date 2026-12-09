@@ -1,0 +1,35 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; background: #02001f; overflow: hidden; font-family: "Open Sans", sans-serif; }
+    #e-glow1 { position: absolute; width: 1400px; height: 1400px; left: -300px; top: -500px; border-radius: 50%; background: radial-gradient(circle, rgba(2,0,180,.55) 0%, rgba(2,0,102,0) 65%); }
+    #e-glow2 { position: absolute; width: 1200px; height: 1200px; right: -300px; bottom: -600px; border-radius: 50%; background: radial-gradient(circle, rgba(0,40,140,.6) 0%, rgba(0,40,85,0) 65%); }
+    #e-lock { position: absolute; left: 0; right: 0; top: 330px; text-align: center; }
+    #e-mark { display: inline-flex; align-items: center; gap: 44px; }
+    #e-word { font-family: "Montserrat", sans-serif; font-weight: 800; font-size: 150px; letter-spacing: .03em; color: #fff; line-height: 1; }
+    #e-div { width: 6px; height: 150px; background: #ffd400; }
+    #e-sub { text-align: left; color: #fff; font-family: "Montserrat", sans-serif; font-weight: 600; font-size: 34px; letter-spacing: .14em; line-height: 1.35; text-transform: uppercase; }
+    #e-repo { margin-top: 70px; font-family: "JetBrains Mono", monospace; font-size: 38px; color: #ffd400; }
+    #e-legal { position: absolute; left: 0; right: 0; bottom: 70px; text-align: center; font-size: 26px; color: rgba(255,255,255,.6); }
+  </style>
+  <div id="root" data-composition-id="endcard" data-width="1920" data-height="1080">
+    <div id="e-bg" class="clip" data-start="0" data-duration="6" data-track-index="0"><div id="e-glow1"></div><div id="e-glow2"></div></div>
+    <div id="e-all" class="clip" data-start="0" data-duration="6" data-track-index="1">
+      <div id="e-lock">
+        <div id="e-mark"><div id="e-word">DENUNCIAS CLI</div><div id="e-div"></div><div id="e-sub">Denuncia<br>desde tu agente</div></div>
+        <div id="e-repo">github.com/adriaansaeez/denuncias-cli</div>
+      </div>
+      <div id="e-legal">Proyecto no oficial, sin relación con la Policía Nacional. Una denuncia falsa es delito.</div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#e-glow1", { x: 0, y: 0 }, { x: 260, y: 140, duration: 6, ease: "sine.inOut" }, 0);
+    tl.fromTo("#e-glow2", { x: 0, y: 0 }, { x: -240, y: -120, duration: 6, ease: "sine.inOut" }, 0);
+    tl.fromTo("#e-word", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: 0.6, ease: "power3.inOut" }, 0.1);
+    tl.fromTo("#e-div", { scaleY: 0 }, { scaleY: 1, duration: 0.3, ease: "power3.out" }, 0.6);
+    tl.fromTo("#e-sub", { x: -30, opacity: 0 }, { x: 0, opacity: 1, duration: 0.35, ease: "power3.out" }, 0.8);
+    tl.fromTo("#e-repo", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35, ease: "power3.out" }, 1.2);
+    tl.fromTo("#e-legal", { opacity: 0 }, { opacity: 1, duration: 0.4 }, 1.5);
+    window.__timelines["endcard"] = tl;
+  </script>
+</template>

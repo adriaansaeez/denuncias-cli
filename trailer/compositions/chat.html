@@ -1,0 +1,262 @@
+<template>
+  <style>
+    #root { position: absolute; inset: 0; background: #fff; overflow: hidden; font-family: -apple-system, "Inter", "Open Sans", sans-serif; }
+    #p-bg { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 45% at 50% 115%, rgba(20,60,200,.35), rgba(255,255,255,0) 70%), radial-gradient(ellipse 40% 25% at 50% 108%, rgba(255,212,0,.25), rgba(255,255,255,0) 70%), #fff; }
+    #p-phone { position: absolute; left: 0; top: 0; width: 972px; height: 2022px; transform-origin: 0 0; }
+    #p-frame { position: absolute; inset: 0; background: #111; border-radius: 150px; box-shadow: 0 50px 120px rgba(0,20,60,.25), inset 0 0 0 4px #2b2b2b; }
+    #p-screen { position: absolute; left: 36px; top: 36px; width: 900px; height: 1950px; border-radius: 118px; background: #fff; overflow: hidden; }
+    #p-island { position: absolute; left: 325px; top: 30px; width: 250px; height: 74px; border-radius: 37px; background: #000; z-index: 20; }
+    .p-status { position: absolute; left: 0; right: 0; top: 0; height: 120px; z-index: 15; font-size: 40px; font-weight: 700; color: #000; }
+    .p-status .t { position: absolute; left: 110px; top: 42px; }
+    .p-status .r { position: absolute; right: 90px; top: 46px; display: flex; gap: 14px; align-items: flex-end; }
+    .p-status .r i { display: block; width: 9px; background: #000; border-radius: 2px; }
+    .p-batt { width: 62px; height: 30px; border: 3px solid #000; border-radius: 9px; position: relative; } .p-batt::after { content: ""; position: absolute; inset: 3px; background: #000; border-radius: 4px; }
+    /* inbox */
+    #p-inbox { position: absolute; inset: 0; background: #fff; z-index: 10; }
+    .p-ihead { position: absolute; left: 0; right: 0; top: 140px; height: 100px; }
+    .p-edit { position: absolute; left: 44px; top: 18px; padding: 14px 30px; border-radius: 40px; background: #f0f1f4; font-size: 34px; }
+    .p-ttl { position: absolute; left: 0; right: 0; top: 22px; text-align: center; font-size: 40px; font-weight: 700; }
+    .p-filt { position: absolute; right: 44px; top: 12px; width: 76px; height: 76px; border-radius: 50%; background: #f0f1f4; }
+    .p-pins { position: absolute; left: 0; right: 0; top: 290px; display: flex; justify-content: space-around; padding: 0 40px; }
+    .p-pin { text-align: center; font-size: 30px; color: #6b7280; }
+    .p-pin .a { width: 180px; height: 180px; border-radius: 50%; background: #eef2f8; display: flex; align-items: center; justify-content: center; font-size: 110px; margin-bottom: 16px; }
+    .p-pin .a.ins { border-radius: 46px; background: #fff; border: 3px solid #e5e7eb; }
+    .p-ilogo { font-family: "EB Garamond", "Playfair Display", serif; font-weight: 500; color: #111; font-size: 140px; line-height: 1; }
+    .p-pin b { color: #111; font-weight: 600; } .p-pin b::before { content: ""; display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: #dc0000; margin-right: 10px; vertical-align: 4px; }
+    .p-ilist { position: absolute; left: 0; right: 0; top: 600px; }
+    .p-ir { position: relative; display: flex; align-items: center; gap: 28px; padding: 26px 50px 26px 70px; }
+    .p-dot { position: absolute; left: 26px; top: 76px; width: 18px; height: 18px; border-radius: 50%; background: #dc0000; }
+    .p-ia { width: 110px; height: 110px; border-radius: 50%; background: #f3f4f6; display: flex; align-items: center; justify-content: center; font-size: 64px; flex: none; }
+    .p-it { flex: 1; border-bottom: 2px solid #f0f1f4; padding-bottom: 24px; }
+    .p-in1 { display: flex; justify-content: space-between; font-size: 36px; } .p-in1 span { color: #9ca3af; font-size: 30px; }
+    .p-in2 { font-size: 32px; color: #6b7280; margin-top: 6px; }
+    #p-tap { position: absolute; left: 360px; top: 290px; width: 180px; height: 180px; border-radius: 46px; background: rgba(0,0,0,.12); opacity: 0; z-index: 11; }
+    /* chat */
+    .p-chead { position: absolute; left: 0; right: 0; top: 0; height: 270px; background: rgba(255,255,255,.96); z-index: 8; border-bottom: 2px solid #f0f1f4; }
+    .p-chead .av { position: absolute; left: 375px; top: 120px; width: 110px; height: 110px; border-radius: 30px; border: 3px solid #e5e7eb; display: flex; align-items: center; justify-content: center; }
+    .p-chead .av .p-ilogo { font-size: 84px; }
+    .p-chead .nm { position: absolute; left: 0; right: 0; top: 232px; text-align: center; font-size: 26px; color: #111; }
+    .p-back { position: absolute; left: 50px; top: 150px; width: 34px; height: 34px; border-left: 6px solid #002855; border-bottom: 6px solid #002855; transform: rotate(45deg); }
+    #p-vp { position: absolute; left: 0; right: 0; top: 270px; height: 1496px; overflow: hidden; }
+    #p-shift { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+    #p-stack { position: absolute; left: 0; right: 0; top: 0; }
+    .p-b { position: absolute; max-width: 700px; padding: 24px 34px; border-radius: 44px; font-size: 42px; line-height: 54px; white-space: nowrap; }
+    .p-in { left: 36px; background: #e9e9eb; color: #000; border-bottom-left-radius: 12px; }
+    .p-out { right: 36px; background: #002855; color: #fff; border-bottom-right-radius: 12px; }
+    .p-chip { position: absolute; left: 36px; width: 640px; }
+    .p-chip-in { position: absolute; left: 0; top: 0; height: 66px; display: flex; align-items: center; gap: 16px; padding: 0 26px 0 14px; border: 3px solid #c9d6ea; border-radius: 33px; background: #fff; font-size: 30px; color: #6b7280; white-space: nowrap; }
+    .p-chip-done { opacity: 0; color: #111; }
+    .p-glyph { width: 42px; height: 42px; border-radius: 10px; background: #002855; color: #ffd400; font-family: "JetBrains Mono", monospace; font-size: 20px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+    .p-cn { font-weight: 600; color: #111; } .p-cc { font-family: "JetBrains Mono", monospace; font-size: 27px; color: #6b7280; }
+    .p-ok { width: 40px; height: 40px; border-radius: 50%; background: #002855; color: #fff; font-style: normal; font-size: 24px; display: flex; align-items: center; justify-content: center; }
+    .p-spin { width: 34px; height: 34px; border-radius: 50%; border: 4px solid #d6dbe4; border-top-color: #002855; }
+    .p-opts { padding: 20px 34px; }
+    .p-opt { height: 80px; display: flex; align-items: center; gap: 22px; color: #002855; font-weight: 600; font-size: 40px; }
+    .p-oe { font-size: 40px; }
+    .p-pill { position: absolute; left: 36px; display: flex; align-items: center; gap: 16px; font-size: 30px; color: #6b7280; }
+    .p-pill i { width: 74px; height: 46px; border-radius: 23px; border: 3px solid #9ca3af; font-style: normal; display: flex; align-items: center; justify-content: center; font-size: 26px; }
+    .p-chosen { position: absolute; right: 36px; width: 520px; background: #e9e9eb; border-radius: 40px; border-bottom-right-radius: 12px; display: flex; align-items: center; gap: 26px; padding: 0 30px; }
+    .p-ch-e { width: 92px; height: 92px; border-radius: 22px; background: #fff; display: flex; align-items: center; justify-content: center; font-size: 52px; }
+    .p-ch-t { font-size: 40px; font-weight: 600; } .p-ch-s { font-size: 30px; color: #6b7280; }
+    .p-link { display: flex; align-items: center; gap: 26px; white-space: nowrap; }
+    .p-lk-i { width: 96px; height: 96px; border-radius: 22px; background: #002855; display: flex; align-items: center; justify-content: center; font-size: 50px; }
+    .p-lk-t { font-size: 40px; font-weight: 600; } .p-lk-s { font-size: 32px; color: #0b5cc8; }
+    .p-card { width: 790px; white-space: normal; padding: 30px 36px; }
+    .p-cd-k { font-size: 28px; color: #6b7280; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+    .p-cd-h { font-size: 40px; font-weight: 700; color: #002855; margin: 8px 0 14px; line-height: 1.2; }
+    .p-cd-r { font-size: 34px; line-height: 1.35; padding: 12px 0; border-top: 2px solid #d4d6db; }
+    .p-cd-r b { display: inline-block; width: 170px; color: #6b7280; font-size: 28px; text-transform: uppercase; letter-spacing: .05em; }
+    .p-cd-rel { display: flex; } .p-cd-rel b { flex: none; }
+    .p-pdf { display: flex; align-items: center; gap: 26px; }
+    .p-pdf-i { width: 90px; height: 108px; background: #dc0000; color: #fff; font-weight: 700; font-size: 30px; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
+    .p-pdf-n { font-size: 38px; font-weight: 600; } .p-pdf-s { font-size: 30px; color: #6b7280; }
+    #p-kbwrap { position: absolute; left: 0; right: 0; top: 1776px; height: 1000px; z-index: 9; }
+    #p-input { position: absolute; left: 0; right: 0; top: 0; height: 130px; background: #fff; display: flex; align-items: center; gap: 22px; padding: 0 36px; }
+    .p-plus { width: 84px; height: 84px; border-radius: 50%; background: #f0f1f4; font-size: 54px; display: flex; align-items: center; justify-content: center; color: #111; flex: none; }
+    .p-field { position: relative; flex: 1; height: 88px; border-radius: 44px; border: 3px solid #e5e7eb; font-size: 36px; display: flex; align-items: center; padding: 0 34px; overflow: hidden; }
+    #p-ph { color: #9ca3af; position: absolute; left: 34px; }
+    .p-typed { position: absolute; left: 34px; color: #111; white-space: nowrap; opacity: 0; }
+    #p-kb { position: absolute; left: 0; right: 0; top: 140px; height: 690px; background: #d1d4da; padding: 0 8px; }
+    .p-sugg { height: 96px; display: flex; justify-content: space-around; align-items: center; font-size: 36px; color: #111; }
+    .p-kr { display: flex; justify-content: center; gap: 12px; margin-bottom: 22px; }
+    .p-k { width: 76px; height: 106px; background: #fff; border-radius: 12px; font-weight: 400; font-size: 46px; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 0 #9aa0a8; }
+    .p-kd { background: #aeb4be; width: 110px; font-size: 36px; } .p-kw { width: 150px; } .p-ksp { width: 380px; font-size: 34px; }
+    .p-home { position: absolute; left: 310px; bottom: 16px; width: 280px; height: 12px; border-radius: 6px; background: #111; z-index: 21; }
+    #p-blur { position: absolute; inset: 0; background: rgba(255,255,255,.75); backdrop-filter: blur(24px); opacity: 0; z-index: 30; }
+    #p-count { position: absolute; inset: 0; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 40; }
+    #p-count-n { font-family: "Open Sans", sans-serif; font-size: 230px; font-weight: 800; color: #002855; letter-spacing: -.04em; line-height: 1; }
+    #p-count-s { font-family: "Open Sans", sans-serif; margin-top: 30px; font-size: 52px; color: #5b6472; font-weight: 600; }
+    #p-count-s u { text-decoration: none; background: linear-gradient(#ffd400,#ffd400) 0 92%/100% 12px no-repeat; }
+  </style>
+  <div id="root" data-composition-id="chat" data-width="1920" data-height="1080">
+    <div id="p-bg"></div>
+    <div id="p-scene" class="clip" data-start="0" data-duration="18.5" data-track-index="0">
+      <div id="p-phone">
+        <div id="p-frame"></div>
+        <div id="p-screen">
+          <div class="p-status"><span class="t">9:41</span><span class="r"><i style="height:16px"></i><i style="height:22px"></i><i style="height:28px"></i><i style="height:34px"></i><span class="p-batt"></span></span></div>
+          <div class="p-chead"><div class="p-back"></div><div class="av"><div class='p-ilogo'>I</div></div><div class="nm">Instinct ›</div></div>
+          <div id="p-vp"><div id="p-shift"><div id="p-stack">
+<div id='p-m1' class='p-b p-out' style='top:0px;height:156px'>me han robado la cartera<br>en el metro 😞</div>
+<div id='p-k1' class='p-chip' style='top:176px;height:66px'><div id='p-k1-a' class='p-chip-in'><span class='p-glyph'>&gt;_</span><span class='p-cs'>Consultando denuncias-cli…</span><i class='p-spin' id='p-k1-sp'></i></div><div id='p-k1-b' class='p-chip-in p-chip-done'><span class='p-glyph'>&gt;_</span><span class='p-cn'>denuncias-cli</span><span class='p-cc'>triage</span><i class='p-ok'>✓</i></div></div>
+<div id='p-m2' class='p-b p-in' style='top:262px;height:156px'>vaya, lo siento.<br>¿cómo fue?</div>
+<div id='p-o1' class='p-b p-in p-opts' style='top:438px;height:200px'><div class='p-opt'><span class='p-oe'>🤚</span>No me di cuenta</div><div class='p-opt'><span class='p-oe'>⚠️</span>Hubo violencia o amenazas</div></div>
+<div id='p-p1' class='p-pill' style='top:658px;height:54px'><i>✓</i>¿Cómo fue?</div>
+<div id='p-c1' class='p-chosen' style='top:732px;height:130px'><div class='p-ch-e'>🤚</div><div><div class='p-ch-t'>No me di cuenta</div><div class='p-ch-s'>Opción elegida</div></div></div>
+<div id='p-k2' class='p-chip' style='top:882px;height:66px'><div id='p-k2-a' class='p-chip-in'><span class='p-glyph'>&gt;_</span><span class='p-cs'>Consultando denuncias-cli…</span><i class='p-spin' id='p-k2-sp'></i></div><div id='p-k2-b' class='p-chip-in p-chip-done'><span class='p-glyph'>&gt;_</span><span class='p-cn'>denuncias-cli</span><span class='p-cc'>tipo hurto</span><i class='p-ok'>✓</i></div></div>
+<div id='p-m3' class='p-b p-in' style='top:968px;height:210px'>es un hurto, se denuncia<br>online 👌 ¿dónde y cuándo?<br>¿qué llevabas?</div>
+<div id='p-m4' class='p-b p-out' style='top:1198px;height:156px'>ayer 19:30 en Sol. cartera<br>negra, DNI, visa y 40 €</div>
+<div id='p-k3' class='p-chip' style='top:1374px;height:66px'><div id='p-k3-a' class='p-chip-in'><span class='p-glyph'>&gt;_</span><span class='p-cs'>Consultando denuncias-cli…</span><i class='p-spin' id='p-k3-sp'></i></div><div id='p-k3-b' class='p-chip-in p-chip-done'><span class='p-glyph'>&gt;_</span><span class='p-cn'>denuncias-cli</span><span class='p-cc'>validar</span><i class='p-ok'>✓</i></div></div>
+<div id='p-m5' class='p-b p-in' style='top:1460px;height:102px'>entra aquí, te llega un SMS 👇</div>
+<div id='p-l1' class='p-b p-in p-link' style='top:1582px;height:150px'><div class='p-lk-i'>🔐</div><div><div class='p-lk-t'>Iniciar sesión</div><div class='p-lk-s'>denuncias.policia.es</div></div></div>
+<div id='p-m6' class='p-b p-out' style='top:1752px;height:102px'>hecho ✓</div>
+<div id='p-k4' class='p-chip' style='top:1874px;height:66px'><div id='p-k4-a' class='p-chip-in'><span class='p-glyph'>&gt;_</span><span class='p-cs'>Consultando denuncias-cli…</span><i class='p-spin' id='p-k4-sp'></i></div><div id='p-k4-b' class='p-chip-in p-chip-done'><span class='p-glyph'>&gt;_</span><span class='p-cn'>denuncias-cli</span><span class='p-cc'>cuestionario hurto</span><i class='p-ok'>✓</i></div></div>
+<div id='p-card' class='p-b p-in p-card' style='top:1960px;height:560px'><div class='p-cd-k'>Denuncia lista para revisar</div><div class='p-cd-h'>Hurto de documentos y/o efectos</div>
+<div class='p-cd-r'><b>Lugar</b>Metro Sol, Madrid</div><div class='p-cd-r'><b>Fecha</b>Ayer, 19:30</div><div class='p-cd-r'><b>Objetos</b>Cartera, DNI, Visa, 40 €</div><div class='p-cd-r p-cd-rel'><b>Relato</b><span>Viajando en metro, sin advertirlo, le sustraen la cartera del bolso…</span></div></div>
+<div id='p-mq' class='p-b p-in' style='top:2540px;height:102px'>¿la presento así?</div>
+<div id='p-o2' class='p-b p-in p-opts' style='top:2662px;height:200px'><div class='p-opt'><span class='p-oe'>✅</span>Sí, envíala</div><div class='p-opt'><span class='p-oe'>✏️</span>Cambiar algo</div></div>
+<div id='p-p2' class='p-pill' style='top:2882px;height:54px'><i>✓</i>¿La presento así?</div>
+<div id='p-c2' class='p-chosen' style='top:2956px;height:130px'><div class='p-ch-e'>✅</div><div><div class='p-ch-t'>Sí, envíala</div><div class='p-ch-s'>Opción elegida</div></div></div>
+<div id='p-k5' class='p-chip' style='top:3106px;height:66px'><div id='p-k5-a' class='p-chip-in'><span class='p-glyph'>&gt;_</span><span class='p-cs'>Consultando denuncias-cli…</span><i class='p-spin' id='p-k5-sp'></i></div><div id='p-k5-b' class='p-chip-in p-chip-done'><span class='p-glyph'>&gt;_</span><span class='p-cn'>denuncias-cli</span><span class='p-cc'>enviar --confirmo</span><i class='p-ok'>✓</i></div></div>
+<div id='p-m7' class='p-b p-in' style='top:3192px;height:156px'>presentada ✅ aquí tienes<br>el justificante</div>
+<div id='p-pdf' class='p-b p-in p-pdf' style='top:3368px;height:150px'><div class='p-pdf-i'>PDF</div><div><div class='p-pdf-n'>justificante-denuncia.pdf</div><div class='p-pdf-s'>2 páginas · 148 kB</div></div></div>
+          </div></div></div>
+          <div id="p-kbwrap">
+            <div id="p-input"><div class="p-plus">+</div><div class="p-field"><span id="p-ph">Mensaje a Instinct</span><span id="p-ty1" class="p-typed">me han robado la cartera en el metro 😞</span><span id="p-ty2" class="p-typed">ayer 19:30 en Sol. cartera negra, DNI, visa y 40 €</span></div></div>
+            <div id="p-kb"><div class='p-sugg'><span>metro</span><span>la</span><span>cartera</span></div><div class='p-kr'><b id='p-key0' class='p-k'>q</b><b id='p-key1' class='p-k'>w</b><b id='p-key2' class='p-k'>e</b><b id='p-key3' class='p-k'>r</b><b id='p-key4' class='p-k'>t</b><b id='p-key5' class='p-k'>y</b><b id='p-key6' class='p-k'>u</b><b id='p-key7' class='p-k'>i</b><b id='p-key8' class='p-k'>o</b><b id='p-key9' class='p-k'>p</b></div><div class='p-kr'><b id='p-key10' class='p-k'>a</b><b id='p-key11' class='p-k'>s</b><b id='p-key12' class='p-k'>d</b><b id='p-key13' class='p-k'>f</b><b id='p-key14' class='p-k'>g</b><b id='p-key15' class='p-k'>h</b><b id='p-key16' class='p-k'>j</b><b id='p-key17' class='p-k'>k</b><b id='p-key18' class='p-k'>l</b><b id='p-key19' class='p-k'>ñ</b></div><div class='p-kr'><b class='p-k p-kd'>⇧</b><b id='p-key20' class='p-k'>z</b><b id='p-key21' class='p-k'>x</b><b id='p-key22' class='p-k'>c</b><b id='p-key23' class='p-k'>v</b><b id='p-key24' class='p-k'>b</b><b id='p-key25' class='p-k'>n</b><b class='p-k'>m</b><b class='p-k p-kd'>⌫</b></div><div class='p-kr'><b class='p-k p-kd p-kw'>123</b><b class='p-k p-kd'>🙂</b><b class='p-k p-ksp'>espacio</b><b class='p-k p-kd p-kw'>intro</b></div></div>
+          </div>
+          <div id="p-inbox">
+            <div class="p-ihead"><span class="p-edit">Editar</span><div class="p-ttl">Mensajes</div><span class="p-filt"></span></div>
+            <div class="p-pins">
+              <div class="p-pin"><div class="a">👩🏽‍🦱</div>Lucía</div>
+              <div class="p-pin"><div class="a ins"><div class='p-ilogo'>I</div></div><b>Instinct</b></div>
+              <div class="p-pin"><div class="a">👦🏻</div>Hugo</div>
+            </div>
+            <div class="p-ilist"><div class='p-ir'><i class=p-dot></i><div class='p-ia'>👩🏽</div><div class='p-it'><div class='p-in1'><b>Mamá</b><span>ahora</span></div><div class='p-in2'>¿vienes el domingo a comer?</div></div></div><div class='p-ir'><div class='p-ia'>👨🏻</div><div class='p-it'><div class='p-in1'><b>Hugo</b><span>9:12</span></div><div class='p-in2'>te paso el Bizum ahora</div></div></div><div class='p-ir'><div class='p-ia'>👩🏼‍🦱</div><div class='p-it'><div class='p-in1'><b>Ana</b><span>ayer</span></div><div class='p-in2'>jajaja vale, mañana te cuento</div></div></div><div class='p-ir'><div class='p-ia'>👵🏻</div><div class='p-it'><div class='p-in1'><b>Abuela</b><span>lunes</span></div><div class='p-in2'>📷 Foto</div></div></div></div>
+            <div id="p-tap"></div>
+          </div>
+          <div id="p-island"></div>
+          <div class="p-home"></div>
+        </div>
+      </div>
+      <div id="p-blur"></div>
+    </div>
+    <div id="p-count" class="clip" data-start="18.5" data-duration="2" data-track-index="1"><div id="p-count-n">2 min 41 s</div><div id="p-count-s">Sin abrir <u>ninguna web</u>.</div></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#p-tap", { opacity: 0 }, { opacity: 1, duration: 0.08, yoyo: true, repeat: 1 }, 0.9);
+    tl.fromTo("#p-m1", { opacity: 0, scale: 0.6, transformOrigin: "100% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 3.0);
+    tl.fromTo("#p-k1", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.18, ease: "power2.out" }, 3.25);
+    tl.fromTo("#p-k1-sp", { rotation: 0 }, { rotation: 540, duration: 0.45, ease: "none" }, 3.25);
+    tl.fromTo("#p-k1-a", { opacity: 1 }, { opacity: 0, duration: 0.1 }, 3.7);
+    tl.fromTo("#p-k1-b", { opacity: 0 }, { opacity: 1, duration: 0.1 }, 3.7);
+    tl.fromTo("#p-m2", { opacity: 0, scale: 0.6, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 3.9);
+    tl.fromTo("#p-o1", { opacity: 0, scale: 0.6, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 4.35);
+    tl.fromTo("#p-p1", { opacity: 0, x: 40 }, { opacity: 1, x: 0, duration: 0.22, ease: "power3.out" }, 5.0);
+    tl.fromTo("#p-c1", { opacity: 0, x: 40 }, { opacity: 1, x: 0, duration: 0.22, ease: "power3.out" }, 5.0);
+    tl.fromTo("#p-k2", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.18, ease: "power2.out" }, 5.6);
+    tl.fromTo("#p-k2-sp", { rotation: 0 }, { rotation: 540, duration: 0.3, ease: "none" }, 5.6);
+    tl.fromTo("#p-k2-a", { opacity: 1 }, { opacity: 0, duration: 0.1 }, 5.9);
+    tl.fromTo("#p-k2-b", { opacity: 0 }, { opacity: 1, duration: 0.1 }, 5.9);
+    tl.fromTo("#p-m3", { opacity: 0, scale: 0.6, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 6.05);
+    tl.fromTo("#p-m4", { opacity: 0, scale: 0.6, transformOrigin: "100% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 8.6);
+    tl.fromTo("#p-k3", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.18, ease: "power2.out" }, 8.85);
+    tl.fromTo("#p-k3-sp", { rotation: 0 }, { rotation: 540, duration: 0.3, ease: "none" }, 8.85);
+    tl.fromTo("#p-k3-a", { opacity: 1 }, { opacity: 0, duration: 0.1 }, 9.15);
+    tl.fromTo("#p-k3-b", { opacity: 0 }, { opacity: 1, duration: 0.1 }, 9.15);
+    tl.fromTo("#p-m5", { opacity: 0, scale: 0.6, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 9.3);
+    tl.fromTo("#p-l1", { opacity: 0, scale: 0.6, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 9.6);
+    tl.fromTo("#p-m6", { opacity: 0, scale: 0.6, transformOrigin: "100% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 10.25);
+    tl.fromTo("#p-k4", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.18, ease: "power2.out" }, 10.5);
+    tl.fromTo("#p-k4-sp", { rotation: 0 }, { rotation: 540, duration: 0.35, ease: "none" }, 10.5);
+    tl.fromTo("#p-k4-a", { opacity: 1 }, { opacity: 0, duration: 0.1 }, 10.85);
+    tl.fromTo("#p-k4-b", { opacity: 0 }, { opacity: 1, duration: 0.1 }, 10.85);
+    tl.fromTo("#p-card", { opacity: 0, scale: 0.6, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 11.0);
+    tl.fromTo("#p-mq", { opacity: 0, scale: 0.6, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 12.6);
+    tl.fromTo("#p-o2", { opacity: 0, scale: 0.6, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 12.9);
+    tl.fromTo("#p-p2", { opacity: 0, x: 40 }, { opacity: 1, x: 0, duration: 0.22, ease: "power3.out" }, 13.45);
+    tl.fromTo("#p-c2", { opacity: 0, x: 40 }, { opacity: 1, x: 0, duration: 0.22, ease: "power3.out" }, 13.45);
+    tl.fromTo("#p-k5", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.18, ease: "power2.out" }, 13.95);
+    tl.fromTo("#p-k5-sp", { rotation: 0 }, { rotation: 540, duration: 0.6, ease: "none" }, 13.95);
+    tl.fromTo("#p-k5-a", { opacity: 1 }, { opacity: 0, duration: 0.1 }, 14.55);
+    tl.fromTo("#p-k5-b", { opacity: 0 }, { opacity: 1, duration: 0.1 }, 14.55);
+    tl.fromTo("#p-m7", { opacity: 0, scale: 0.6, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 14.7);
+    tl.fromTo("#p-pdf", { opacity: 0, scale: 0.6, transformOrigin: "0% 100%" }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.8)" }, 15.2);
+    tl.to("#p-stack", { y: 1340, duration: 0.3, ease: "power3.out" }, 3.0);
+    tl.to("#p-stack", { y: 1254, duration: 0.3, ease: "power3.out" }, 3.25);
+    tl.to("#p-stack", { y: 1078, duration: 0.3, ease: "power3.out" }, 3.9);
+    tl.to("#p-stack", { y: 858, duration: 0.3, ease: "power3.out" }, 4.35);
+    tl.to("#p-stack", { y: 784, duration: 0.3, ease: "power3.out" }, 5.0);
+    tl.to("#p-stack", { y: 634, duration: 0.3, ease: "power3.out" }, 5.0);
+    tl.to("#p-stack", { y: 548, duration: 0.3, ease: "power3.out" }, 5.6);
+    tl.to("#p-stack", { y: 318, duration: 0.3, ease: "power3.out" }, 6.05);
+    tl.to("#p-stack", { y: 142, duration: 0.3, ease: "power3.out" }, 8.6);
+    tl.to("#p-stack", { y: 56, duration: 0.3, ease: "power3.out" }, 8.85);
+    tl.to("#p-stack", { y: -66, duration: 0.3, ease: "power3.out" }, 9.3);
+    tl.to("#p-stack", { y: -236, duration: 0.3, ease: "power3.out" }, 9.6);
+    tl.to("#p-stack", { y: -358, duration: 0.3, ease: "power3.out" }, 10.25);
+    tl.to("#p-stack", { y: -444, duration: 0.3, ease: "power3.out" }, 10.5);
+    tl.to("#p-stack", { y: -1024, duration: 0.3, ease: "power3.out" }, 11.0);
+    tl.to("#p-stack", { y: -1146, duration: 0.3, ease: "power3.out" }, 12.6);
+    tl.to("#p-stack", { y: -1366, duration: 0.3, ease: "power3.out" }, 12.9);
+    tl.to("#p-stack", { y: -1440, duration: 0.3, ease: "power3.out" }, 13.45);
+    tl.to("#p-stack", { y: -1590, duration: 0.3, ease: "power3.out" }, 13.45);
+    tl.to("#p-stack", { y: -1676, duration: 0.3, ease: "power3.out" }, 13.95);
+    tl.to("#p-stack", { y: -1852, duration: 0.3, ease: "power3.out" }, 14.7);
+    tl.to("#p-stack", { y: -2022, duration: 0.3, ease: "power3.out" }, 15.2);
+    tl.fromTo("#p-kbwrap", { y: 0 }, { y: -690, duration: 0.3, ease: "power3.out", immediateRender: false }, 1.65);
+    tl.to("#p-kbwrap", { y: 0, duration: 0.3, ease: "power3.inOut" }, 3.3);
+    tl.fromTo("#p-shift", { y: 0 }, { y: -690, duration: 0.3, ease: "power3.out", immediateRender: false }, 1.65);
+    tl.to("#p-shift", { y: 0, duration: 0.3, ease: "power3.inOut" }, 3.3);
+    tl.fromTo("#p-ty1", { clipPath: "inset(0 100% 0 0)", opacity: 1 }, { clipPath: "inset(0 0% 0 0)", duration: 0.95, ease: "steps(38)" }, 1.9);
+    tl.to("#p-ty1", { opacity: 0, duration: 0.01 }, 3.0);
+    tl.fromTo("#p-ph", { opacity: 1 }, { opacity: 0, duration: 0.01, immediateRender: false }, 1.9).to("#p-ph", { opacity: 1, duration: 0.01 }, 3.0);
+    tl.fromTo("#p-key0", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 1.9);
+    tl.fromTo("#p-key7", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 1.995);
+    tl.fromTo("#p-key14", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 2.09);
+    tl.fromTo("#p-key21", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 2.185);
+    tl.fromTo("#p-key2", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 2.28);
+    tl.fromTo("#p-key9", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 2.375);
+    tl.fromTo("#p-key16", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 2.47);
+    tl.fromTo("#p-key23", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 2.565);
+    tl.fromTo("#p-key4", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 2.66);
+    tl.fromTo("#p-key11", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 2.755);
+    tl.fromTo("#p-kbwrap", { y: 0 }, { y: -690, duration: 0.3, ease: "power3.out", immediateRender: false }, 6.75);
+    tl.to("#p-kbwrap", { y: 0, duration: 0.3, ease: "power3.inOut" }, 8.9);
+    tl.fromTo("#p-shift", { y: 0 }, { y: -690, duration: 0.3, ease: "power3.out", immediateRender: false }, 6.75);
+    tl.to("#p-shift", { y: 0, duration: 0.3, ease: "power3.inOut" }, 8.9);
+    tl.fromTo("#p-ty2", { clipPath: "inset(0 100% 0 0)", opacity: 1 }, { clipPath: "inset(0 0% 0 0)", duration: 1.45, ease: "steps(50)" }, 7.0);
+    tl.to("#p-ty2", { opacity: 0, duration: 0.01 }, 8.6);
+    tl.fromTo("#p-ph", { opacity: 1 }, { opacity: 0, duration: 0.01, immediateRender: false }, 7.0).to("#p-ph", { opacity: 1, duration: 0.01 }, 8.6);
+    tl.fromTo("#p-key0", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 7.0);
+    tl.fromTo("#p-key7", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 7.145);
+    tl.fromTo("#p-key14", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 7.29);
+    tl.fromTo("#p-key21", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 7.435);
+    tl.fromTo("#p-key2", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 7.58);
+    tl.fromTo("#p-key9", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 7.725);
+    tl.fromTo("#p-key16", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 7.87);
+    tl.fromTo("#p-key23", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 8.015);
+    tl.fromTo("#p-key4", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 8.16);
+    tl.fromTo("#p-key11", { backgroundColor: "#aeb4be" }, { backgroundColor: "#ffffff", duration: 0.12, immediateRender: false }, 8.305);
+    tl.fromTo("#p-phone", { x: 717.0, y: 94.5, scale: 0.5, rotation: -4 }, { x: 717.0, y: 34.5, scale: 0.5, rotation: 0, duration: 0.5, ease: "power3.out" }, 0);
+    tl.to("#p-phone", { x: -206.39999999999986, y: -578.3999999999999, scale: 2.4, duration: 0.45, ease: "power3.in" }, 1.0);
+    tl.fromTo("#p-blur", { opacity: 0 }, { opacity: 1, duration: 0.2, ease: "power2.in" }, 1.25);
+    tl.set("#p-inbox", { opacity: 0 }, 1.45);
+    tl.set("#p-phone", { x: 352.5, y: -1652.5, scale: 1.25, rotation: 0 }, 1.45);
+    tl.to("#p-phone", { y: -1392.5, duration: 0.35, ease: "power3.out" }, 1.45);
+    tl.to("#p-blur", { opacity: 0, duration: 0.3, ease: "power2.out" }, 1.45);
+    tl.to("#p-phone", { scale: 1.3125, x: 302.125, y: -1494.75, duration: 0.5, ease: "power2.inOut" }, 3.0);
+    tl.to("#p-phone", { scale: 1.25, x: 352.5, y: -1392.5, duration: 0.5, ease: "power2.inOut" }, 4.35);
+    tl.to("#p-phone", { scale: 1.3250000000000002, x: 346.04999999999995, y: -1515.2000000000003, duration: 0.5, ease: "power2.inOut" }, 6.05);
+    tl.to("#p-phone", { scale: 1.25, x: 352.5, y: -1392.5, duration: 0.5, ease: "power2.inOut" }, 8.6);
+    tl.to("#p-phone", { scale: 1.3125, x: 297.125, y: -1494.75, duration: 0.5, ease: "power2.inOut" }, 9.6);
+    tl.to("#p-phone", { scale: 1.55, x: 253.19999999999993, y: -1819.1, duration: 0.45, ease: "power3.inOut" }, 11.3);
+    tl.to("#p-phone", { scale: 1.25, x: 352.5, y: -1392.5, duration: 0.45, ease: "power3.inOut" }, 12.5);
+    tl.to("#p-phone", { scale: 1.3125, x: 342.125, y: -1494.75, duration: 0.5, ease: "power2.inOut" }, 14.7);
+    tl.to("#p-phone", { scale: 0.55, x: 692.7, y: -16.050000000000068, rotation: 3, duration: 1.2, ease: "power3.inOut" }, 16.6);
+    tl.fromTo("#p-count-n", { scale: 0.8, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.3, ease: "back.out(1.6)" }, 18.5);
+    tl.fromTo("#p-count-s", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: "power3.out" }, 18.8);
+    window.__timelines["chat"] = tl;
+  </script>
+</template>
