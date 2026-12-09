@@ -15,11 +15,12 @@ Para los demás tipos el CLI no adivina: lanza NotCalibrated.
 from __future__ import annotations
 
 import datetime as dt
+import secrets
 import unicodedata
 from typing import Any, Callable
 
 from . import catalog
-from .expediente import objeto_vacio
+from .expediente import objeto_vacio, tipo_objeto
 from .errors import NotCalibrated, ValidationFailed
 
 # Tipo (id_logic) → atributo específico de la diligencia (tabla `ye` del bundle de la web).
@@ -49,13 +50,14 @@ ASUNTO = {"robo-con-fuerza-domicilio": "Robo con fuerza en domicilio",
           "robo-de-vehiculo": "Robo/Hurto de uso de vehículo",
           "dannos-inmueble": "Daños en inmuebles",
           "estafa-bancaria": "Cargos bancarios no autorizados",
-          "dannos-vehiculo": "Daños intencionados en vehículo"}
+          "dannos-vehiculo": "Daños intencionados en vehículo",
+          "robo-vehiculo-interior": "Robo en interior de vehículo"}
 # Familias cuya forma se ha comprobado en real.
 CALIBRADAS = {"comparecenciaEspecificaExtravioOSubstraccion", "comparecenciaEspecificaSubstraccion",
               "comparecenciaEspecificaVehiculo", "comparecenciaEspecificaDannos",
               "comparecenciaEspecificaFraudeInformatico"}
 # Familias donde solo algunos tipos están comprobados (los demás de la familia pueden cambiar).
-SOLO_TIPOS = {"comparecenciaEspecificaVehiculo": {"robo-de-vehiculo"},
+SOLO_TIPOS = {"comparecenciaEspecificaVehiculo": {"robo-de-vehiculo", "robo-vehiculo-interior"},
               "comparecenciaEspecificaDannos": {"dannos-inmueble", "dannos-vehiculo"}}
 # Combustible: la web guarda un código (0 gasolina, 1 gasóleo, 2 otros) y el detalle.
 COMBUSTIBLES = {"gasolina": "0", "gasoil": "1", "gasoleo": "1", "diesel": "1", "hibrido": "2",
@@ -69,6 +71,9 @@ INDICADORES = {
 }
 
 ESPANA = "109"
+# Códigos de objeto que pone la web en `otros` para tarjeta de pago y teléfono móvil (vistos en real).
+CODIGO_TARJETA = "1016"
+CODIGO_MOVIL = "1330"
 # La web añade este sufijo fijo a la hora (copiado tal cual de la web, aunque no sea la zona real).
 SUFIJO_HORA = ":00.000+02:00"
 CALIDAD_TITULAR = {"sujetoPasivo": "1", "enCalidadDe": "2"}
@@ -230,7 +235,39 @@ def objetos(objs: list[dict], cod: Codigos) -> dict:
         if objeto_vacio(o):
             continue
         valor = o.get("valor_eur")
-        if str(o.get("tipo", "")).lower() in ("joya", "joyas"):
+        t = tipo_objeto(o)
+        if t == "tarjeta":
+            # Visto en real (2026-12-09), tarjeta "sin numeración": va en `otros` con el código de tarjeta de pago.
+            tt = cod.codigo(f"objetos[{i}].tipo_tarjeta", "tipos-tarjetas-bancarias", o.get("tipo_tarjeta"))
+            mt = cod.codigo(f"objetos[{i}].marca", "marcas-tarjetas-bancarias", o.get("marca"))
+            ent = str(o.get("entidad", "")).strip()
+            out["otros"].append({"codigoObjeto": CODIGO_TARJETA,
+                                 "descripcion": f"emitida por la entidad {ent}, de tipo {tt}, de la marca {mt}",
+                                 "cantidad": "1", "modelo": ent, "tipo": tt, "marca": mt,
+                                 "baja": "Sí" if o.get("cancelada") else "No", "idTempData": secrets.token_hex(6),
+                                 "_cli": {"tipo": "tarjeta", "entidad": ent, "tipo_tarjeta": tt, "marca": mt,
+                                          "cancelada": bool(o.get("cancelada"))}})
+            continue
+        if t == "movil":
+            # Visto en real (2026-12-09), móvil sin IMEI: en `otros`; el valor no suma a `valorObjetoUnsigned`.
+            color = cod.codigo(f"objetos[{i}].color", "colores", o.get("color"), obligatorio=False)
+            partes = [f"de la marca {o.get('marca', '')}"]
+            if o.get("modelo"):
+                partes.append(f"modelo {o['modelo']}")
+            if color:
+                partes.append(f"color {cod.literal('colores', color) or color}")
+            item = {"codigoObjeto": CODIGO_MOVIL, "descripcion": ", ".join(partes), "cantidad": "1"}
+            if valor is not None:
+                item["valoracion"] = valor
+            item.update({"ubicacion": "", "aportaValoracion": "NO" if valor is None else "SI",
+                         "marca": o.get("marca", ""), "modelo": o.get("modelo", ""), "color": color,
+                         "idTempData": "temp_" + secrets.token_hex(6),
+                         "_cli": {"tipo": "movil", "marca": o.get("marca", ""), "modelo": o.get("modelo", ""),
+                                  "color": color, "color_texto": cod.literal("colores", color) if color else "",
+                                  "valor": valor}})
+            out["otros"].append(item)
+            continue
+        if t == "joya":
             tj = cod.codigo(f"objetos[{i}].categoria", "joyas", o.get("categoria"))
             joya = {"tipoJoya": tj, "marca": o.get("marca", ""), "modelo": o.get("modelo", ""),
                     "valor": valor if valor is not None else "", "inscripcion1": o.get("inscripcion", ""),
@@ -276,8 +313,12 @@ def build(exp: dict, lookup: Lookup) -> dict:
            "objetos": objetos(exp.get("objetos") or [], cod),
            "autores": []}
     if attr == "comparecenciaEspecificaVehiculo":
+        v = vehiculo(exp.get("vehiculo") or {}, cod)
+        if tipo.id == "robo-vehiculo-interior":
+            # Visto en real: sin llaves ni placas; `documentos` lo pone el cuestionario ("V" o "").
+            v = {k: x for k, x in v.items() if k not in ("llaves", "placas")}
         esp = {"denunciante": esp["denunciante"], "hecho": esp["hecho"],
-               "vehiculo": vehiculo(exp.get("vehiculo") or {}, cod), "objetos": esp["objetos"], "autores": []}
+               "vehiculo": v, "objetos": esp["objetos"], "autores": []}
     elif attr == "comparecenciaEspecificaFraudeInformatico":
         esp["internet"] = {"cargosNoAutorizados": []}  # lo rellena `aplicar_cargos` con el cuestionario
     elif attr == "comparecenciaEspecificaDannos":
@@ -409,4 +450,16 @@ def indicadores(exp: dict) -> dict:
            "hasSuspectData": any(str(a.get("descripcion", "")).strip() or str(a.get("nombre", "")).strip() for a in autores)}
     for k, (campo, defecto) in INDICADORES.items():
         out[campo] = bool(ind.get(k, defecto))
+    return out
+
+
+def objetos_modales(dil: dict) -> list[dict]:
+    """Saca de la diligencia los datos de tarjetas y móviles que el cuestionario necesita (y los quita de ella)."""
+    attr = next((k for k in dil if k.startswith("comparecencia")), None)
+    otros = (((dil.get(attr) or {}).get("objetos") or {}).get("otros") or []) if attr else []
+    out = []
+    for it in otros:
+        extra = it.pop("_cli", None)
+        if extra:
+            out.append(extra | {"idTempData": it.get("idTempData", "")})
     return out

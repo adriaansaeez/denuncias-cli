@@ -33,7 +33,11 @@ INDICADORES = {"inspeccion_ocular": True, "camaras_vigilancia": False, "testigos
 
 OBJETO = {"tipo": "", "categoria": "", "cantidad": 1, "descripcion": "", "marca": "", "modelo": "", "numero_serie": "", "imei": "",
           "documento_numero": "", "color": "", "material": "", "peso": "", "inscripcion": "", "valor_eur": None, "asegurado": None,
-          "aseguradora": ""}
+          "aseguradora": "", "entidad": "", "tipo_tarjeta": "", "cancelada": None}
+# `tipo` de objeto: "" u "otro" (lista `otros-objetos`), "joya", "tarjeta" (tarjeta de pago: entidad, tipo_tarjeta,
+# marca, cancelada) o "movil" (teléfono móvil: marca, modelo, color, valor_eur). Con número de tarjeta o IMEI la web
+# usa otro formulario que aún no está comprobado.
+TIPOS_OBJETO = {"", "otro", "otros", "joya", "joyas", "tarjeta", "movil", "móvil", "telefono", "teléfono"}
 
 VEHICULO = {"tipo": "", "matricula": "", "pais": "ES", "marca": "", "modelo": "", "color": "", "num_bastidor": "",
             "combustible": "", "aseguradora": "", "modalidad_seguro": "", "llaves_sustraidas": None,
@@ -60,13 +64,27 @@ EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 DNI_LETTERS = "TRWAGMYFPDXBNJZSQVHLCKE"
 
 
+def tipo_objeto(o: dict) -> str:
+    """Normaliza `tipo`: "joya", "tarjeta", "movil" u "otro"."""
+    t = str((o or {}).get("tipo", "")).strip().lower()
+    if t in ("joya", "joyas"):
+        return "joya"
+    if t == "tarjeta":
+        return "tarjeta"
+    if t in ("movil", "móvil", "telefono", "teléfono"):
+        return "movil"
+    return "otro"
+
+
 def objeto_vacio(o: dict) -> bool:
     """Un objeto de la plantilla sin tocar (`cantidad` y `tipo` no cuentan)."""
-    return not any(str(v).strip() for k, v in (o or {}).items() if v is not None and k not in ("cantidad", "tipo"))
+    return not any(str(v).strip() for k, v in (o or {}).items()
+                   if v is not None and k not in ("cantidad", "tipo", "cancelada"))
 
 
 # Tipos donde los objetos son opcionales (p. ej. solo si había algo dentro del vehículo).
 OBJETOS_OPCIONALES = {"robo-de-vehiculo", "vehiculo-apropiacion-indebida", "recuperacion-vehiculo"}
+
 
 
 def skeleton(tipo: catalog.Tipo) -> dict:
@@ -202,9 +220,25 @@ def validate(exp: dict, *, for_submit: bool = False, today: dt.date | None = Non
         if not objs and tipo.id not in OBJETOS_OPCIONALES:
             err("objetos", "Indica al menos un objeto o documento.")
         for i, o in enumerate(objs):
-            if not str(o.get("descripcion", "")).strip() and not str(o.get("categoria", "")).strip():
+            t = tipo_objeto(o)
+            if str(o.get("tipo", "")).strip().lower() not in TIPOS_OBJETO:
+                err(f"objetos[{i}].tipo", "Usa '', 'joya', 'tarjeta' o 'movil'.")
+            elif t == "tarjeta":
+                for f in ("entidad", "tipo_tarjeta", "marca"):
+                    if not str(o.get(f, "")).strip():
+                        err(f"objetos[{i}].{f}", "Obligatorio en una tarjeta de pago.")
+                if o.get("cancelada") is None:
+                    err(f"objetos[{i}].cancelada", "Obligatorio: true si ya la ha cancelado, false si no.")
+                if str(o.get("numero_serie", "")).strip():
+                    err(f"objetos[{i}].numero_serie", "Tarjeta con número: aún no comprobado en real; déjalo vacío.")
+            elif t == "movil":
+                if not str(o.get("marca", "")).strip():
+                    err(f"objetos[{i}].marca", "Obligatorio en un móvil.")
+                if str(o.get("imei", "")).strip():
+                    err(f"objetos[{i}].imei", "Móvil con IMEI: aún no comprobado en real; déjalo vacío.")
+            elif not str(o.get("descripcion", "")).strip() and not str(o.get("categoria", "")).strip():
                 err(f"objetos[{i}]", "Falta categoría o descripción.")
-            if o.get("valor_eur") is None:
+            if t != "tarjeta" and o.get("valor_eur") is None:
                 warn(f"objetos[{i}].valor_eur", "La web pide el valor (o una estimación).")
     if "vehiculo" in tipo.bloques:
         v = exp.get("vehiculo") or {}

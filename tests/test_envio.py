@@ -122,7 +122,7 @@ def test_diligencia_unknown_code_lists_candidates():
 
 def test_diligencia_other_families_not_calibrated():
     with pytest.raises(NotCalibrated):
-        diligencia.build(filled("robo-vehiculo-interior"), lookup)
+        diligencia.build(filled("robo-vehiculo-exterior"), lookup)
 
 
 # --- relato -------------------------------------------------------------------------------------
@@ -548,3 +548,97 @@ def test_estafa_validacion():
     e["cargos"] = [dict(expediente.CARGO, importe_eur=10)]
     errs = [x["campo"] for x in expediente.validate(e)["errores"]]
     assert "cargos[0].fecha" in errs and "cargos[0].concepto" in errs
+
+
+# --- robo en interior de vehículo, tarjeta y móvil (visto en real 2026-12-09) ----------------------
+
+LISTAS[("tipos-tarjetas-bancarias", None)] = [{"clave": "débito", "valor": "débito"}, {"clave": "crédito", "valor": "crédito"}]
+LISTAS[("marcas-tarjetas-bancarias", None)] = [{"clave": "MASTERCARD", "valor": "MASTERCARD"}, {"clave": "VISA", "valor": "VISA"}]
+LISTAS[("colores", None)].append({"clave": "AZ0", "valor": "AZUL"})
+
+TARJETA = dict(expediente.OBJETO, tipo="tarjeta", entidad="SANTANDER", tipo_tarjeta="Débito", marca="mastercard",
+               cancelada=True)
+MOVIL = dict(expediente.OBJETO, tipo="movil", marca="APPLE", modelo="iPhone 13", color="azul", valor_eur=600)
+
+TPL_OBJ = {"es": {"header": {"id": "646dc872", "id_logic": "robo-vehiculo-interior"}, "questionsTemplate": [
+    {"id": "639c8d5a24b89d1c6ce9f533", "id_logico": "objetos-interes-policial", "requirementsToBeShown": [], "questions": [
+        {"id": "b", "questions": "¿Le falta alguna tarjeta de pago?", "answers": [
+            {"id": "b1", "text": "sí", "radio": True, "questions": [
+                {"id": "b1a", "questions": "Facilite los datos", "answers": [
+                    {"id": "b1a0", "text": "", "objectSidenpol": {"type": "bankCard", "data": {"multiple": True}},
+                     "radio": False, "questions": []}]}]}]},
+        {"id": "c", "questions": "¿Le falta algún teléfono móvil?", "answers": [
+            {"id": "c1", "text": "sí", "radio": True, "questions": [
+                {"id": "c1a", "questions": "¿Puede aportar el IMEI?", "answers": [
+                    {"id": "c1a0", "text": "no", "radio": True, "questions": [
+                        {"id": "c1a0a", "questions": "aporte los datos del teléfono", "answers": [
+                            {"id": "c1a0a0", "text": "", "objectSidenpol": {"type": "phoneWithoutNumeration",
+                                                                            "data": {"multiple": False}},
+                             "radio": False, "questions": []}]}]},
+                    {"id": "c1a1", "text": "sí", "radio": True, "questions": [
+                        {"id": "c1a1a", "questions": "aporte los datos del teléfono", "answers": [
+                            {"id": "c1a1a0", "text": "", "objectSidenpol": {"type": "phoneWithNumeration"},
+                             "radio": False, "questions": []}]}]}]}]}]}]}]}}
+
+RESP_OBJ = [
+    {"seccion": "objetos-interes-policial", "pregunta": "b", "respuesta": "b1"},
+    {"seccion": "objetos-interes-policial", "pregunta": "b1a", "respuesta": "b1a0"},
+    {"seccion": "objetos-interes-policial", "pregunta": "c", "respuesta": "c1"},
+    {"seccion": "objetos-interes-policial", "pregunta": "c1a", "respuesta": "c1a0"},
+    {"seccion": "objetos-interes-policial", "pregunta": "c1a0a", "respuesta": "c1a0a0"},
+]
+
+
+def exp_interior():
+    e = exp_vehiculo()
+    e["tipo"] = "robo-vehiculo-interior"
+    e["objetos"] = [dict(TARJETA), dict(MOVIL)]
+    return e
+
+
+def test_interior_diligencia_como_la_web():
+    d = diligencia.build(exp_interior(), lookup)
+    assert d["tipoDiligencia"] == "V2" and d["asunto"] == "Robo en interior de vehículo"
+    esp = d["comparecenciaEspecificaVehiculo"]
+    assert "llaves" not in esp["vehiculo"] and "placas" not in esp["vehiculo"]
+    modales = diligencia.objetos_modales(d)
+    t, m = esp["objetos"]["otros"]
+    assert {k: t[k] for k in ("codigoObjeto", "descripcion", "cantidad", "modelo", "tipo", "marca", "baja")} == {
+        "codigoObjeto": "1016", "descripcion": "emitida por la entidad SANTANDER, de tipo débito, de la marca MASTERCARD",
+        "cantidad": "1", "modelo": "SANTANDER", "tipo": "débito", "marca": "MASTERCARD", "baja": "Sí"}
+    assert {k: m[k] for k in ("codigoObjeto", "descripcion", "valoracion", "aportaValoracion", "color")} == {
+        "codigoObjeto": "1330", "descripcion": "de la marca APPLE, modelo iPhone 13, color AZUL", "valoracion": 600,
+        "aportaValoracion": "SI", "color": "AZ0"}
+    assert "_cli" not in t and "_cli" not in m and esp["objetos"]["valorObjetoUnsigned"] == ""
+    r = relato.resolve(TPL_OBJ, RESP_OBJ, modales=modales)
+    assert r["errores"] == []
+    ans = {a["answerId"]: a for a in r["secciones"][0]["answers"]}
+    assert ans["b1a0"]["text"] == ("TARJETA DE PAGO, de la marca MASTERCARD, emitida por la entidad SANTANDER, de tipo "
+                                   "débito, de la que no puede aportar la numeración. En relación con esta tarjeta, la "
+                                   "persona denunciante manifiesta que ha procedido a su cancelación")
+    assert ans["b1a0"]["exchangeData"]["provider"] == "bankCardWithoutNumeration"
+    assert ans["b1a0"]["exchangeData"]["idTempData"] == t["idTempData"]
+    assert ans["c1a0a0"]["text"] == "de la marca APPLE, modelo iPhone 13"
+    ex = ans["c1a0a0"]["exchangeData"]
+    assert ex["data"] == "TELEFONO MÓVIL, de la marca APPLE, modelo iPhone 13, color AZUL, con una valoración de 600 euros"
+    assert ex["phone"] == {"marca": "APPLE", "modelo": "iPhone 13", "color": "AZ0", "valor": 600, "valoracion": 600,
+                           "valorationCheck": False} and ex["valorationEuros"] == 600
+
+
+def test_interior_tarjeta_y_movil_validacion():
+    e = exp_interior()
+    assert expediente.validate(e)["errores"] == [] or not any(
+        x["campo"].startswith("objetos") for x in expediente.validate(e)["errores"])
+    e["objetos"] = [dict(TARJETA, cancelada=None, entidad=""), dict(MOVIL, imei="123")]
+    errs = [x["campo"] for x in expediente.validate(e)["errores"]]
+    assert {"objetos[0].cancelada", "objetos[0].entidad", "objetos[1].imei"} <= set(errs)
+
+
+def test_movil_con_imei_y_falta_de_objetos():
+    r = relato.resolve(TPL_OBJ, RESP_OBJ, modales=[])
+    assert sum(e["campo"] == "objetos" for e in r["errores"]) == 2
+    resp = RESP_OBJ[:3] + [{"seccion": "objetos-interes-policial", "pregunta": "c1a", "respuesta": "c1a1"},
+                           {"seccion": "objetos-interes-policial", "pregunta": "c1a1a", "respuesta": "c1a1a0"}]
+    r = relato.resolve(TPL_OBJ, resp, modales=[{"tipo": "tarjeta", "cancelada": False}])
+    assert any("IMEI" in e["mensaje"] for e in r["errores"])
+    assert "no ha procedido a su cancelación hasta la fecha" in relato.tarjeta_texto({"cancelada": False})

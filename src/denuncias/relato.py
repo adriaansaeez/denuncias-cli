@@ -28,6 +28,11 @@ Otros tipos de respuesta (vistos en robo con fuerza):
 - Relación de daños (`dannosSidenpol`, en daños): no lleva `texto`; el CLI escribe la lista igual que la
   web a partir de `dannos` del expediente ([{objeto, tipo_danno, ubicacion, valoracion_eur}]).
 
+- Tarjeta de pago y móvil (`objectSidenpol` bankCard / phoneWithoutNumeration, sección
+  objetos-interes-policial): no llevan `texto`; salen de `objetos` del expediente con tipo 'tarjeta' (una
+  respuesta para todas) o 'movil' (un móvil por respuesta, en orden). Con número de tarjeta, IMEI o documentos
+  de identidad todavía no está comprobado.
+
 - Cargos bancarios (`bank: true`, en estafa): no lleva `texto`; la web pone una frase fija y la lista sale de
   `cargos` del expediente (sección oculta `resumen-cargos`, que el CLI rellena solo). Número de tarjeta o IBAN
   (`type` con máscara, p. ej. "0000-0000-0000-0000"): `texto` con el número; se guarda sin guiones ni espacios.
@@ -227,8 +232,37 @@ NUMERICOS = {"number", "car-kilometers"}
 _FECHA = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):?(\d{2})?$")
 
 
+def tarjeta_texto(t: dict) -> str:
+    """Frase de la web para una tarjeta sin numeración (es.json GENERIC_MODAL.TARJETA_BANCARIA, visto en real)."""
+    baja = ("ha procedido a su cancelación" if t.get("cancelada")
+            else "no ha procedido a su cancelación hasta la fecha")
+    return (f"TARJETA DE PAGO, de la marca {t.get('marca', '')}, emitida por la entidad {t.get('entidad', '')}, "
+            f"de tipo {t.get('tipo_tarjeta', '')}, de la que no puede aportar la numeración. En relación con esta "
+            f"tarjeta, la persona denunciante manifiesta que {baja}")
+
+
+def movil_texto(m: dict) -> str:
+    """Frase de la web para un móvil sin IMEI (es.json GENERIC_MODAL.TELEFONO_MOVIL.NO_NUMERATION)."""
+    partes = [f"TELEFONO MÓVIL, de la marca {m.get('marca', '')}"]
+    if m.get("modelo"):
+        partes.append(f"modelo {m['modelo']}")
+    if m.get("color_texto"):
+        partes.append(f"color {m['color_texto']}")
+    if m.get("valor") is not None:
+        partes.append(f"con una valoración de {_miles(m['valor'])} euros")
+    else:
+        partes.append("cuyo valor económico no puede determinar en este momento")
+    return ", ".join(partes)
+
+
+def movil_respuesta(m: dict) -> str:
+    """Lo que la web pone como respuesta a "Aporte los datos del teléfono"."""
+    return f"de la marca {m.get('marca', '')}" + (f", modelo {m['modelo']}" if m.get("modelo") else "")
+
+
 def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict | None = None,
-            dannos: list[dict] | None = None, cargos: list[dict] | None = None) -> dict:
+            dannos: list[dict] | None = None, cargos: list[dict] | None = None,
+            modales: list[dict] | None = None) -> dict:
     """Valida las respuestas y devuelve {secciones: [...], errores: [...], avisos: [...]}."""
     sections = _sections(tpl, lang)
     errores: list[dict] = []
@@ -237,6 +271,9 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
     actualizaciones: list[dict] = []
     tarjeta: dict[str, str] = {}
     now = int(time.time() * 1000)
+    tarjetas = [m for m in modales or [] if m.get("tipo") == "tarjeta"]
+    moviles = [m for m in modales or [] if m.get("tipo") == "movil"]
+    moviles_usados = 0
 
     if not isinstance(respuestas, list):
         return {"secciones": [], "avisos": [], "actualizaciones": [], "errores": [{
@@ -297,6 +334,46 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
             text = dannos_html(dn)
             exchange = {"provider": "dannos-listado", "data": text, "dataPrimaryLang": text,
                         "dannosListado": {"records": _dannos_records(dn)}}
+        elif (a.get("objectSidenpol") or {}).get("type") in ("bankCard", "phoneWithoutNumeration",
+                                                               "phoneWithNumeration", "docExps"):
+            tipo_m = a["objectSidenpol"]["type"]
+            meta = {"sourceAnswerId": a.get("id"), "sourceQuestionId": qnode.get("id"), "sourceSectionId": sec.get("id"),
+                    "sourceSectionIndex": si, "createdAt": now + n}
+            text = ""
+            if tipo_m == "bankCard":
+                if not tarjetas:
+                    errores.append({"campo": "objetos", "mensaje": "Esta respuesta abre el formulario de tarjetas: añade "
+                                                                 "en `objetos` una con tipo 'tarjeta'."})
+                else:
+                    if len(tarjetas) > 1:
+                        avisos.append({"campo": campo, "mensaje": "Varias tarjetas en una respuesta: forma no comprobada "
+                                                                 "en real (se comprobó con una)."})
+                    t0 = tarjetas[0]
+                    text = ". ".join(tarjeta_texto(t) for t in tarjetas)
+                    exchange = {"provider": "bankCardWithoutNumeration", "data": text, "dataPrimaryLang": text,
+                                "hasDannoRecuperado": False, "idTempData": t0.get("idTempData", ""),
+                                "_modalMetadata": meta | {"objectType": "bankCardWithoutNumeration"}}
+            elif tipo_m == "phoneWithoutNumeration":
+                if moviles_usados >= len(moviles):
+                    errores.append({"campo": "objetos", "mensaje": "Esta respuesta abre el formulario de un móvil sin IMEI: "
+                                                                 "añade en `objetos` uno con tipo 'movil' (uno por respuesta)."})
+                else:
+                    m = moviles[moviles_usados]
+                    moviles_usados += 1
+                    text = movil_respuesta(m)
+                    data = movil_texto(m)
+                    exchange = {"provider": "phoneWithoutNumeration", "data": data, "dataPrimaryLang": data,
+                                "phone": {"marca": m.get("marca", ""), "modelo": m.get("modelo", ""),
+                                          "color": m.get("color", ""), "valor": m.get("valor"),
+                                          "valoracion": m.get("valor"), "valorationCheck": False},
+                                "idTempData": m.get("idTempData", ""),
+                                "_modalMetadata": meta | {"objectType": "phone"}}
+                    if m.get("valor") is not None:
+                        exchange["valorationEuros"] = m["valor"]
+            else:
+                errores.append({"campo": campo, "mensaje": ("Móvil con IMEI" if tipo_m == "phoneWithNumeration" else
+                                                           "Documentos de identidad") + " aún no está comprobado en real: "
+                                                           "contesta 'no' (o la opción sin IMEI) y añádelo en comisaría."})
         elif a.get("bank"):
             if not cargos:
                 errores.append({"campo": "cargos", "mensaje": "Esta pregunta usa la lista de cargos: rellena `cargos` del "
@@ -344,7 +421,7 @@ def resolve(tpl: dict, respuestas: list[dict], *, lang: str = "es", hecho: dict 
                 if valor == "" and a.get("list"):
                     valor = texto_libre
                 actualizaciones.append({"formulario": u.get("formName"), "campo": u.get("property"), "valor": valor})
-        if a.get("objectSidenpol") or a.get("calidadDenunciante") or a.get("filiation"):
+        if (a.get("objectSidenpol") and not exchange) or a.get("calidadDenunciante") or a.get("filiation"):
             avisos.append({"campo": campo, "mensaje": "Esta respuesta abre un formulario de la web (objetos o "
                                                      "personas); sus datos salen del expediente."})
         st = por_seccion.setdefault(si, {"sectionId": sec.get("id"), "sectionIndex": si,

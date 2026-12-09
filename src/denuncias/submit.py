@@ -169,8 +169,10 @@ def preparar(c: Client, exp: dict) -> dict:
     tpl = unwrap(c.get(f"/a7t/templates/es/{tid}", auth=True, raw=True))
     resp = (exp.get("relato") or {}).get("respuestas_cuestionario") or []
     cargos = diligencia.cargos_web(exp.get("cargos") or []) if tipo.id == "estafa-bancaria" else []
+    modales = diligencia.objetos_modales(dil)
     cuest = relato.resolve(tpl, resp, hecho=exp.get("hecho") or {},
-                           dannos=exp.get("dannos") if isinstance(exp.get("dannos"), list) else None, cargos=cargos)
+                           dannos=exp.get("dannos") if isinstance(exp.get("dannos"), list) else None, cargos=cargos,
+                           modales=modales)
     diligencia.aplicar(dil, cuest.get("actualizaciones") or [])
     if tipo.id == "estafa-bancaria":
         diligencia.aplicar_cargos(dil, cargos, cuest.get("tarjeta_bancaria") or {})

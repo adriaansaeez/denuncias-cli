@@ -44,7 +44,12 @@ Todo lo que imprime en stdout es JSON.
    `"respuesta": ["a0", "a2"]`. Escribe
    también `relato.texto` en primera persona para el resumen. Usa códigos o nombres de las listas en provincia,
    municipio, tipo de vía, `hecho.naturaleza_lugar` y `objetos[].categoria`. Joyas: `objetos[].tipo: "joya"`
-   con `categoria` de `denuncias opciones joyas` y `material` de `denuncias opciones materiales`. En robo con
+   con `categoria` de `denuncias opciones joyas` y `material` de `denuncias opciones materiales`. Tarjeta de pago:
+   `tipo: "tarjeta"` con `entidad`, `tipo_tarjeta` (`denuncias opciones tipos-tarjetas-bancarias`), `marca`
+   (`marcas-tarjetas-bancarias`) y `cancelada` (true/false). Móvil: `tipo: "movil"` con `marca`, `modelo`, `color` y
+   `valor_eur`. Las preguntas "Facilite los datos de la/s tarjeta/s" y "Aporte los datos del teléfono" van sin
+   `texto` (el CLI escribe la frase de la web; un móvil por respuesta, en orden). Con número de tarjeta o IMEI
+   aún no está comprobado: contesta que no puede aportarlo y que lo amplíe en comisaría. En robo con
    fuerza rellena `hecho.indicadores` según lo contestado (inspección ocular, cámaras, testigos). En robo de
    vehículo, `vehiculo.tipo` de `denuncias opciones vehiculos`, `marca` de `marcas-vehiculo`, `color` de
    `colores` y `combustible` (gasolina, gasoil, hibrido, hibridoEnchufable, electrico, gnc, gnl, glp, hidrogeno). En daños
