@@ -7,6 +7,8 @@ preguntas detectadas (`preguntas`), para que el agente sepa qué datos pedir a l
 
 from __future__ import annotations
 
+import re
+
 from typing import Any
 
 from . import catalog
@@ -97,14 +99,78 @@ def extract_questions(tpl: Any) -> list[dict]:
     return found
 
 
+def _clase_respuesta(a: dict) -> str:
+    """Cómo se contesta una respuesta de la plantilla a7t (lo que el agente debe poner en `respuestas_cuestionario`)."""
+    t = str(a.get("type") or "")
+    if (a.get("objectSidenpol") or {}).get("type"):
+        return "formulario:" + a["objectSidenpol"]["type"]  # sin `texto`: el CLI lo rellena desde el expediente
+    if a.get("dannosSidenpol"):
+        return "formulario:dannos"
+    if a.get("bank"):
+        return "formulario:cargos"
+    if t.startswith("date-time"):
+        return "fecha_hora"  # texto 'YYYY-MM-DD HH:MM'
+    if t == "date":
+        return "fecha"  # texto 'YYYY-MM-DD'
+    if a.get("currencyValue"):
+        return "importe"
+    if a.get("redaction") is not None:
+        return "texto_libre"
+    if a.get("list"):
+        return "lista:" + str(a["list"])
+    if a.get("genericModal"):
+        return "marcar:" + str(a["genericModal"])
+    if a.get("filiation"):
+        return "filiacion"
+    if a.get("radio") or str(a.get("text") or "").strip():
+        return "opcion"
+    return "escribir"
+
+
+def secciones(tpl: Any) -> list[dict]:
+    """Secciones → preguntas → respuestas de la plantilla, con los ids que usa `relato.respuestas_cuestionario`."""
+    es = tpl.get("es", tpl) if isinstance(tpl, dict) else {}
+    out = []
+
+    def preguntas(qs: list, nivel: int) -> list[dict]:
+        res = []
+        for q in qs or []:
+            if not isinstance(q, dict):
+                continue
+            resp = []
+            for a in q.get("answers") or []:
+                if not isinstance(a, dict):
+                    continue
+                r = {"id": a.get("id"), "texto": re.sub(r"<[^>]+>", "", str(a.get("text") or "")).strip(),
+                     "como": _clase_respuesta(a)}
+                if a.get("questions"):
+                    r["siguientes"] = preguntas(a["questions"], nivel + 1)
+                resp.append(r)
+            res.append({"id": q.get("id"), "pregunta": re.sub(r"<[^>]+>", "", str(q.get("questions") or "")).strip(),
+                        **({"varias": True} if q.get("multiSelect") else {}), "respuestas": resp})
+        return res
+
+    for sec in es.get("questionsTemplate") or []:
+        if not isinstance(sec, dict):
+            continue
+        idl = sec.get("id_logico", "")
+        out.append({"seccion": idl, "oculta": idl.startswith("hide-") or not sec.get("questions"),
+                    "condicional": bool(sec.get("requirementsToBeShown")),
+                    "preguntas": preguntas(sec.get("questions") or [], 0)})
+    return out
+
+
 def questionnaire(c: Client, tipo: catalog.Tipo, lang: str = "es", include_raw: bool = True) -> dict:
     tid = template_id_for(c, tipo, lang)
     tpl = unwrap(c.get(f"/a7t/templates/{lang}/{tid}", auth=True, raw=True))
     out: dict[str, Any] = {
         "tipo": tipo.id,
         "template_id": tid,
-        "preguntas": extract_questions(tpl),
-        "nota": "`preguntas` es una lectura automática de la plantilla; ante dudas, usa `raw`.",
+        "secciones": secciones(tpl),
+        "nota": ("Contesta en `relato.respuestas_cuestionario` con {seccion, pregunta, respuesta} usando estos ids. "
+                 "`como`: opcion (solo el id), texto_libre/escribir/importe/lista:X/marcar:X (con `texto`), "
+                 "fecha_hora ('YYYY-MM-DD HH:MM'), fecha ('YYYY-MM-DD'), formulario:X (sin `texto`, sale del "
+                 "expediente). `siguientes` son preguntas que solo aparecen al elegir esa respuesta."),
     }
     if include_raw:
         out["raw"] = tpl
@@ -117,4 +183,12 @@ def options(c: Client, list_name: str, params: str | None = None) -> dict:
         q["params"] = params
     body = c.get("/a7t/options", params=q, auth=True, raw=True)
     data = body.get("data", []) if isinstance(body, dict) else []
-    return {"lista": list_name, "opciones": [{"clave": d.get("key"), "valor": d.get("value")} for d in data]}
+    def par(d: Any) -> dict:
+        if not isinstance(d, dict):
+            return {"clave": d, "valor": d}
+        # La mayoría de listas usan {key, value}; algunas (municipios) {id, cod, val}.
+        clave = next((d[k] for k in ("key", "cod", "codigo", "id") if d.get(k) not in (None, "")), None)
+        valor = next((d[k] for k in ("value", "val", "valor", "name") if d.get(k) not in (None, "")), None)
+        return {"clave": clave, "valor": valor}
+
+    return {"lista": list_name, "opciones": [par(d) for d in data]}

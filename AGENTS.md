@@ -35,8 +35,8 @@ Todo lo que imprime en stdout es JSON.
 5. **Sesión:** `denuncias auth status`. Si `autenticado` es false, pide a la persona que ejecute `denuncias auth login`
    (o ejecútalo tú si la persona está delante del ordenador) y espera. Si la web le da "acceso denegado" en ese
    navegador, dale los pasos de `denuncias auth importar --pasos` para que entre desde su navegador de siempre. Si quedan menos de 15 minutos, usa `auth extend`.
-6. **Cuestionario del relato:** `denuncias cuestionario <id>` → plantilla en `raw.es.questionsTemplate`
-   (secciones → preguntas → respuestas con `id`). Haz cada pregunta y guarda, en orden, una lista en
+6. **Cuestionario del relato:** `denuncias cuestionario <id> --no-raw` → `secciones[]` con `preguntas[]` y
+   `respuestas[]` (cada una con `id` y `como` se contesta; `siguientes` = preguntas que abre esa respuesta). Haz cada pregunta y guarda, en orden, una lista en
    `relato.respuestas_cuestionario`: `{"seccion": "<id_logico>", "pregunta": "<id>", "respuesta": "<id>"}`, más
    `"texto"` en las respuestas de texto libre (`redaction`), en los campos de escribir sin opciones (p. ej. un
    número de personas) o la clave elegida en las de lista (`list`). Fechas (`type` `date-time-*`): `"texto":

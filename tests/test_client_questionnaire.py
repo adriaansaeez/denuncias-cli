@@ -88,3 +88,29 @@ def test_auth_importar_cabeceras(tmp_path, monkeypatch):
     assert r["autenticado"] and 3500 < r["expira_en_segundos"] <= 3600
     s = sess.load()
     assert s.access == jwt and s.refresh == "rrr" and s.user_id == "u-1"
+
+
+def test_secciones_a7t():
+    from denuncias import questionnaire
+    tpl = {"es": {"questionsTemplate": [{"id_logico": "datos-hecho", "requirementsToBeShown": [], "questions": [
+        {"id": "a", "questions": "<b>¿Dónde?</b>", "answers": [
+            {"id": "a0", "text": "en la calle", "radio": True, "questions": [
+                {"id": "a0a", "questions": "Cuente", "answers": [{"id": "a0a0", "redaction": {}}]}]},
+            {"id": "a1", "type": "date-time-start-complaint"},
+            {"id": "a2", "objectSidenpol": {"type": "ovdTable"}}]}]},
+        {"id_logico": "hide-last-section-default", "questions": []}]}}
+    s = questionnaire.secciones(tpl)
+    assert s[0]["preguntas"][0]["pregunta"] == "¿Dónde?"
+    r = s[0]["preguntas"][0]["respuestas"]
+    assert [x["como"] for x in r] == ["opcion", "fecha_hora", "formulario:ovdTable"]
+    assert r[0]["siguientes"][0]["respuestas"][0]["como"] == "texto_libre"
+    assert s[1]["oculta"] is True
+
+
+def test_opciones_cod_val(monkeypatch):
+    from denuncias import questionnaire
+    class C:
+        def get(self, *a, **k):
+            return {"data": [{"id": 9, "cod": "391", "val": "MADRID"}, {"key": "m", "value": "Hombre"}]}
+    o = questionnaire.options(C(), "municipios-por-provincia", "28")["opciones"]
+    assert o == [{"clave": "391", "valor": "MADRID"}, {"clave": "m", "valor": "Hombre"}]
