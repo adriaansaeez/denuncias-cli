@@ -48,19 +48,45 @@ def login(*, timeout_min: int = 20, clave: bool = False) -> dict:
 
     with sync_playwright() as p:
         browser = _launch(p)
-        page = browser.new_page(locale="es-ES")
-        page.on("response", on_response)
+        # Escucha en todo el contexto: si el acceso abre otra pestaña o ventana, el token se captura igual.
+        context = browser.new_context(locale="es-ES")
+        context.on("response", on_response)
+        page = context.new_page()
         page.goto(LOGIN_URL_CLAVE if clave else LOGIN_URL)
         deadline = time.time() + timeout_min * 60
-        while "token" not in captured:
-            if time.time() > deadline:
+        ls: dict[str, Any] = {}
+        try:
+            while "token" not in captured:
+                if time.time() > deadline:
+                    raise AuthRequired(f"No se completó el inicio de sesión en {timeout_min} minutos.")
+                if not context.pages:
+                    raise AuthRequired("Se cerró el navegador antes de terminar el inicio de sesión.",
+                                       hint="Vuelve a ejecutar `denuncias auth login` y deja la ventana abierta hasta que termine.")
+                try:
+                    context.pages[-1].wait_for_timeout(500)  # también procesa los eventos de Playwright
+                except Exception:
+                    if not browser.is_connected():
+                        raise
+                    time.sleep(0.2)  # se cerró una pestaña; sigue con las demás
+            for pg in context.pages:
+                try:
+                    ls = pg.evaluate("() => ({u: localStorage.getItem('userOvd'), s: localStorage.getItem('session')})")
+                    if ls.get("u") or ls.get("s"):
+                        break
+                except Exception:
+                    continue
+        except AuthRequired:
+            raise
+        except Exception as e:  # el navegador se cerró a mitad (TargetClosedError, etc.)
+            if "token" not in captured:
+                raise AuthRequired("Se cerró el navegador antes de terminar el inicio de sesión.",
+                                   hint="Vuelve a ejecutar `denuncias auth login` y deja la ventana abierta hasta que termine.",
+                                   details={"causa": type(e).__name__}) from e
+        finally:
+            try:
                 browser.close()
-                raise AuthRequired(f"No se completó el inicio de sesión en {timeout_min} minutos.")
-            if page.is_closed():
-                raise AuthRequired("Se cerró el navegador antes de terminar el inicio de sesión.")
-            page.wait_for_timeout(500)
-        ls = page.evaluate("() => ({u: localStorage.getItem('userOvd'), s: localStorage.getItem('session')})")
-        browser.close()
+            except Exception:
+                pass
 
     def _clean(v: Any) -> str | None:
         return v.strip('"') if isinstance(v, str) else None
