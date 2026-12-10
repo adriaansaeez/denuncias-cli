@@ -1,6 +1,6 @@
 [project]
 name = "denuncias-cli"
-version = "0.6.0"
+version = "0.7.0"
 description = "CLI JSON para que agentes preparen y tramiten denuncias en la Oficina Virtual de Denuncias de la Policía Nacional"
 readme = "README.md"
 license = "MIT"

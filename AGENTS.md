@@ -44,8 +44,9 @@ Todo lo que imprime en stdout es JSON.
    (`currencyValue`): el número. Lista para marcar (`genericModal`): lo marcado. Selección múltiple:
    `"respuesta": ["a0", "a2"]`. Las respuestas que abren un formulario de objetos (tarjetas, teléfono, piezas
    exteriores, objetos recuperados, relación de daños, cargos) van **sin** `texto`: el CLI escribe la frase de la
-   web a partir del expediente (ver "Datos por tipo"). Escribe también `relato.texto` en primera persona para el
-   resumen. Usa códigos o nombres de las listas en provincia, municipio, tipo de vía, `hecho.naturaleza_lugar` y
+   web a partir del expediente (ver "Datos por tipo"). Escribe también `relato.texto` en primera persona: sirve para que la persona revise el
+   caso en `resumen`, pero la web no lo recibe (el relato oficial lo construyen las respuestas del cuestionario).
+   Usa códigos o nombres de las listas en provincia, municipio, tipo de vía, `hecho.naturaleza_lugar` y
    `objetos[].categoria`. Comprueba todo con `denuncias preparar exp.json` (solo lectura) hasta que salga
    `"listo": true` y sin errores.
 7. **Revisión:** `denuncias resumen exp.json` → enséñale `texto` tal cual. Si confirma, pon a `true` las

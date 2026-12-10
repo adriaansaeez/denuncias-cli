@@ -119,7 +119,7 @@ def _clase_respuesta(a: dict) -> str:
     if a.get("list"):
         return "lista:" + str(a["list"])
     if a.get("genericModal"):
-        return "marcar:" + str(a["genericModal"])
+        return "marcar"  # en la web es una lista para marcar; aquí basta `texto` con lo marcado
     if a.get("filiation"):
         return "filiacion"
     if a.get("radio") or str(a.get("text") or "").strip():
@@ -147,14 +147,18 @@ def secciones(tpl: Any) -> list[dict]:
                     r["siguientes"] = preguntas(a["questions"], nivel + 1)
                 resp.append(r)
             res.append({"id": q.get("id"), "pregunta": re.sub(r"<[^>]+>", "", str(q.get("questions") or "")).strip(),
-                        **({"varias": True} if q.get("multiSelect") else {}), "respuestas": resp})
+                        **({"varias": True} if q.get("multiSelect") else {}),
+                        # Solo aparece si se cumplen condiciones de respuestas anteriores (p. ej. vehículo): si no
+                        # aplica a tu caso, no la contestes.
+                        **({"condicional": True} if q.get("requirementsToBeShown") else {}), "respuestas": resp})
         return res
 
     for sec in es.get("questionsTemplate") or []:
         if not isinstance(sec, dict):
             continue
         idl = sec.get("id_logico", "")
-        out.append({"seccion": idl, "oculta": idl.startswith("hide-") or not sec.get("questions"),
+        oculta = bool(sec.get("isHidden")) or idl.startswith(("hide-", "resumen-")) or not sec.get("questions")
+        out.append({"seccion": idl, "oculta": oculta,
                     "condicional": bool(sec.get("requirementsToBeShown")),
                     "preguntas": preguntas(sec.get("questions") or [], 0)})
     return out
@@ -168,7 +172,8 @@ def questionnaire(c: Client, tipo: catalog.Tipo, lang: str = "es", include_raw: 
         "template_id": tid,
         "secciones": secciones(tpl),
         "nota": ("Contesta en `relato.respuestas_cuestionario` con {seccion, pregunta, respuesta} usando estos ids. "
-                 "`como`: opcion (solo el id), texto_libre/escribir/importe/lista:X/marcar:X (con `texto`), "
+                 "Salta las secciones `oculta` y las preguntas `condicional` que no apliquen. "
+                 "`como`: opcion (solo el id), texto_libre/escribir/importe/lista:X/marcar (con `texto`), "
                  "fecha_hora ('YYYY-MM-DD HH:MM'), fecha ('YYYY-MM-DD'), formulario:X (sin `texto`, sale del "
                  "expediente). `siguientes` son preguntas que solo aparecen al elegir esa respuesta."),
     }

@@ -105,6 +105,7 @@ def test_secciones_a7t():
     assert [x["como"] for x in r] == ["opcion", "fecha_hora", "formulario:ovdTable"]
     assert r[0]["siguientes"][0]["respuestas"][0]["como"] == "texto_libre"
     assert s[1]["oculta"] is True
+    assert "condicional" not in s[0]["preguntas"][0]
 
 
 def test_opciones_cod_val(monkeypatch):
