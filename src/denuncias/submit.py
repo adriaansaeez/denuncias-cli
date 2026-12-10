@@ -48,7 +48,8 @@ def resumen(exp: dict) -> dict[str, Any]:
     lugar = h.get("lugar", {})
     lineas = [
         f"Tipo: {tipo.asunto}",
-        f"Denunciante: {d.get('nombre', '')} {d.get('apellido1', '')} {d.get('apellido2', '')} ({d.get('documento', '')})".strip(),
+        "Denunciante: " + " ".join(str(d.get(k) or "").strip() for k in ("nombre", "apellido1", "apellido2") if str(d.get(k) or "").strip())
+        + f" ({d.get('documento', '')})",
         f"Cuándo: {h.get('fecha_inicio', '')} {h.get('hora_inicio', '')}"
         + (f" – {h.get('fecha_fin', '')} {h.get('hora_fin', '')}" if h.get("fecha_fin") else ""),
         "Dónde: " + ", ".join(x for x in [lugar.get("tipo_via", ""), lugar.get("nombre_via", ""), lugar.get("numero", ""),

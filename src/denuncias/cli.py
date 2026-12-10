@@ -7,19 +7,20 @@ import webbrowser
 from functools import wraps
 from typing import Any, Callable, Optional
 
+import httpx
 import typer
 
 from pathlib import Path
 
 from . import BASE_URL, __version__, auth, catalog, expediente, perfil, public, questionnaire, submit, triage
 from .client import Client
-from .errors import CLIError, UsageError
+from .errors import CLIError, UpstreamError, UsageError
 from .output import emit, emit_error
 
 app = typer.Typer(
     add_completion=False,
     no_args_is_help=True,
-    help="CLI JSON para preparar denuncias en la Oficina Virtual de Denuncias de la Policía Nacional "
+    help="JSON-first CLI para preparar denuncias en la Oficina Virtual de Denuncias de la Policía Nacional "
          "(denuncias.policia.es). Pensado para agentes: stdout siempre es JSON.",
 )
 auth_app = typer.Typer(help="Sesión en la Oficina Virtual (el inicio de sesión lo hace una persona).", no_args_is_help=True)
@@ -27,6 +28,18 @@ app.add_typer(auth_app, name="auth")
 perfil_app = typer.Typer(help="Datos del denunciante guardados en local para no repetirlos en cada denuncia.",
                          no_args_is_help=True)
 app.add_typer(perfil_app, name="perfil")
+
+
+def _version_cb(value: bool) -> None:
+    if value:
+        emit({"version": __version__})
+        raise typer.Exit()
+
+
+@app.callback()
+def _main(version: bool = typer.Option(False, "--version", callback=_version_cb, is_eager=True,
+                                       help="Muestra la versión y sale.")) -> None:
+    pass
 
 
 def command(fn: Callable[..., Any]) -> Callable[..., Any]:
@@ -37,6 +50,11 @@ def command(fn: Callable[..., Any]) -> Callable[..., Any]:
         except CLIError as e:
             emit_error(e)
             raise typer.Exit(e.exit_code)
+        except httpx.HTTPError as e:
+            err = UpstreamError(f"No se pudo conectar con {BASE_URL}: {type(e).__name__}: {e}",
+                                hint="Comprueba la conexión a internet (o un proxy que bloquee el dominio) y reintenta.")
+            emit_error(err)
+            raise typer.Exit(err.exit_code)
         except KeyboardInterrupt:
             raise typer.Exit(130)
         if result is not None:
