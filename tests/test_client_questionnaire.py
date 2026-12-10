@@ -74,3 +74,17 @@ def test_auth_importar(tmp_path, monkeypatch):
         auth.importar("hola")
     with pytest.raises(UsageError):
         auth.importar('{"data": {}}')
+
+
+def test_auth_importar_cabeceras(tmp_path, monkeypatch):
+    import base64, json, time
+    from denuncias import auth, session as sess
+    monkeypatch.setenv("DENUNCIAS_CONFIG_DIR", str(tmp_path))
+    pl = base64.urlsafe_b64encode(json.dumps({"exp": int(time.time()) + 3600}).encode()).decode().rstrip("=")
+    jwt = f"h.{pl}.s"
+    txt = (f"Resumen\nsession-data: {{\"user\":\"u-1\",\"email\":\"x@example.com\"}}\n"
+           f"Respuesta\nAuthorization: Bearer {jwt}\nSet-Cookie: auth=rrr; Max-Age=5400; Path=/\n")
+    r = auth.importar(txt)
+    assert r["autenticado"] and 3500 < r["expira_en_segundos"] <= 3600
+    s = sess.load()
+    assert s.access == jwt and s.refresh == "rrr" and s.user_id == "u-1"

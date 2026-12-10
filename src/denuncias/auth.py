@@ -122,22 +122,58 @@ IMPORTAR_PASOS = [
     "Abre https://denuncias.policia.es/verify-contact?digital-sign=false en tu navegador de siempre.",
     "Abre las herramientas de desarrollador (Cmd+Opción+I / F12) en la pestaña Red (Network) y filtra por 'login'.",
     "Completa tú el acceso (CAPTCHA, SMS y email).",
-    "En la petición POST '.../auth/ovd/login', pestaña Respuesta (Response): copia todo el JSON.",
+    "En la petición POST '.../auth/ovd/login' copia la respuesta (JSON) o, en Safari, todas sus cabeceras (vale cualquiera de las dos).",
     "Ejecuta `pbpaste | denuncias auth importar` (macOS) o pega el JSON en `denuncias auth importar` y pulsa Ctrl+D.",
 ]
+
+
+def _jwt_exp(jwt: str) -> int | None:
+    import base64
+    import json as _json
+
+    try:
+        payload = jwt.split(".")[1]
+        return int(_json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["exp"])
+    except Exception:
+        return None
+
+
+def _token_de_cabeceras(texto: str) -> dict | None:
+    """Cabeceras copiadas del navegador (Safari/Chrome): `Authorization: Bearer …` y la cookie `auth` (refresh)."""
+    import re
+
+    m = re.search(r"(?im)^\s*authorization:\s*bearer\s+(\S+)", texto)
+    if not m:
+        return None
+    access = m.group(1)
+    r = re.search(r"(?i)set-cookie:\s*auth=([^;\s]+)", texto)
+    tok: dict = {"access": access, "refresh": r.group(1) if r else None}
+    exp = _jwt_exp(access)
+    if exp:
+        tok["sessionExpiresIn"] = max(0, exp - int(time.time()))
+    return tok
 
 
 def importar(texto: str, *, usuario: str | None = None, sesion: str | None = None) -> dict:
     """Guarda la sesión a partir de la respuesta de `/auth/ovd/login` copiada del navegador de la persona."""
     import json as _json
 
+    tok = None
     try:
         body = _json.loads(texto)
+        tok = _extract_token(body) or (body if isinstance(body, dict) and body.get("access") else None)
     except ValueError:
-        raise UsageError("Lo pegado no es JSON.", details={"pasos": IMPORTAR_PASOS})
-    tok = _extract_token(body) or (body if isinstance(body, dict) and body.get("access") else None)
+        tok = _token_de_cabeceras(texto)
+        import re
+
+        m = re.search(r'(?im)^\s*session-data:\s*(\{.*\})', texto)
+        if m and not usuario:
+            try:
+                usuario = _json.loads(m.group(1)).get("user")
+            except ValueError:
+                pass
     if not tok:
-        raise UsageError("No encuentro el token (`access`) en lo pegado: copia la respuesta de `/auth/ovd/login`.",
+        raise UsageError("No encuentro el token en lo pegado: copia la respuesta o las cabeceras de `/auth/ovd/login`.",
                          details={"pasos": IMPORTAR_PASOS})
     s = sess.from_token(tok, user_id=usuario, session_id=sesion)
     path = sess.save(s)
