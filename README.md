@@ -86,7 +86,9 @@ La guía completa para agentes está en [AGENTS.md](AGENTS.md).
 Para entrar en la Oficina Virtual hace falta **reCAPTCHA Enterprise, un código por SMS y confirmar un enlace
 por email** (o Cl@ve/DNIe). El CLI no intenta saltarse nada de eso. `denuncias auth login` abre la web oficial en el
 Chrome o Edge que ya tengas instalado (si no hay ninguno, descarga Chromium la primera vez), la persona completa el acceso y el CLI guarda el token en `~/.config/denuncias-cli/session.json`
-(permisos 0600). La sesión dura como mucho 2 horas y la denuncia tiene que terminarse dentro de ella.
+(permisos 0600). Si la web bloquea ese navegador ("acceso denegado" al enviar los datos), la persona puede entrar
+desde su navegador de siempre y pasar la sesión con `denuncias auth importar` (`denuncias auth importar --pasos`
+explica cómo). La sesión dura como mucho 2 horas y la denuncia tiene que terminarse dentro de ella.
 
 ## Estado (v0.6)
 

@@ -291,6 +291,20 @@ def auth_login(timeout: int = typer.Option(20, help="Minutos de espera."),
     return auth.login(timeout_min=timeout, clave=clave)
 
 
+@auth_app.command("importar")
+@command
+def auth_importar(fichero: Optional[Path] = typer.Argument(None, help="JSON copiado; si no se da, se lee de stdin."),
+                  usuario: Optional[str] = typer.Option(None, help="`userOvd` de localStorage (opcional)."),
+                  sesion: Optional[str] = typer.Option(None, help="`session` de localStorage (opcional)."),
+                  pasos: bool = typer.Option(False, "--pasos", help="Solo muestra los pasos para la persona.")) -> dict:
+    """Alternativa a `login` si la web bloquea el navegador automatizado: la PERSONA entra en su navegador
+    de siempre y pega aquí la respuesta de `/auth/ovd/login`."""
+    if pasos:
+        return {"pasos": auth.IMPORTAR_PASOS}
+    texto = fichero.read_text() if fichero else sys.stdin.read()
+    return auth.importar(texto, usuario=usuario, sesion=sesion)
+
+
 @auth_app.command("status")
 @command
 def auth_status() -> dict:

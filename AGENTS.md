@@ -33,7 +33,8 @@ Todo lo que imprime en stdout es JSON.
    importes en euros como número.
 4. **Valida** hasta que salga `"valido": true`: `denuncias validar exp.json`. Cada error lleva `campo` y `mensaje`.
 5. **Sesión:** `denuncias auth status`. Si `autenticado` es false, pide a la persona que ejecute `denuncias auth login`
-   (o ejecútalo tú si la persona está delante del ordenador) y espera. Si quedan menos de 15 minutos, usa `auth extend`.
+   (o ejecútalo tú si la persona está delante del ordenador) y espera. Si la web le da "acceso denegado" en ese
+   navegador, dale los pasos de `denuncias auth importar --pasos` para que entre desde su navegador de siempre. Si quedan menos de 15 minutos, usa `auth extend`.
 6. **Cuestionario del relato:** `denuncias cuestionario <id>` → plantilla en `raw.es.questionsTemplate`
    (secciones → preguntas → respuestas con `id`). Haz cada pregunta y guarda, en orden, una lista en
    `relato.respuestas_cuestionario`: `{"seccion": "<id_logico>", "pregunta": "<id>", "respuesta": "<id>"}`, más

@@ -118,6 +118,32 @@ def _launch(p: Any) -> Any:
         return p.chromium.launch(headless=False)
 
 
+IMPORTAR_PASOS = [
+    "Abre https://denuncias.policia.es/verify-contact?digital-sign=false en tu navegador de siempre.",
+    "Abre las herramientas de desarrollador (Cmd+Opción+I / F12) en la pestaña Red (Network) y filtra por 'login'.",
+    "Completa tú el acceso (CAPTCHA, SMS y email).",
+    "En la petición POST '.../auth/ovd/login', pestaña Respuesta (Response): copia todo el JSON.",
+    "Ejecuta `pbpaste | denuncias auth importar` (macOS) o pega el JSON en `denuncias auth importar` y pulsa Ctrl+D.",
+]
+
+
+def importar(texto: str, *, usuario: str | None = None, sesion: str | None = None) -> dict:
+    """Guarda la sesión a partir de la respuesta de `/auth/ovd/login` copiada del navegador de la persona."""
+    import json as _json
+
+    try:
+        body = _json.loads(texto)
+    except ValueError:
+        raise UsageError("Lo pegado no es JSON.", details={"pasos": IMPORTAR_PASOS})
+    tok = _extract_token(body) or (body if isinstance(body, dict) and body.get("access") else None)
+    if not tok:
+        raise UsageError("No encuentro el token (`access`) en lo pegado: copia la respuesta de `/auth/ovd/login`.",
+                         details={"pasos": IMPORTAR_PASOS})
+    s = sess.from_token(tok, user_id=usuario, session_id=sesion)
+    path = sess.save(s)
+    return {**s.public(), "guardada_en": str(path)}
+
+
 def status() -> dict:
     s = sess.load(required=False)
     if s is None:

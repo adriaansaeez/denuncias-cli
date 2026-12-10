@@ -61,3 +61,16 @@ def test_html_to_lines():
     assert lines[0] == "Debe aportar:"
     assert "- FECHA y lugar" in lines
     assert any(l.strip() == "- Marca" and l.startswith("  ") for l in lines)
+
+
+def test_auth_importar(tmp_path, monkeypatch):
+    from denuncias import auth
+    from denuncias.errors import UsageError
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / ".config"))
+    r = auth.importar('{"error": false, "data": {"access": "a", "refresh": "r", "sessionExpiresIn": 7200}}')
+    assert r["autenticado"] is True
+    with pytest.raises(UsageError):
+        auth.importar("hola")
+    with pytest.raises(UsageError):
+        auth.importar('{"data": {}}')
